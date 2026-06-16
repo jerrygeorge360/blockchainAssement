@@ -1,0 +1,48 @@
+{
+  "name": "nextrade-blockchain-assessment",
+  "version": "1.0.0",
+  "description": "Crypto-to-fiat core backend MVP for deposits, payouts, and sweeps on a single EVM chain.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:push": "DATABASE_URL=file:./dev.db prisma db push",
+    "dev": "tsx watch src/index.ts",
+    "postinstall": "prisma generate",
+    "pretest": "DATABASE_URL=file:./test.db prisma db push",
+    "start": "tsx src/index.ts",
+    "test": "DATABASE_URL=file:./test.db hardhat test",
+    "compile": "hardhat compile",
+    "deploy:local": "hardhat ignition deploy ignition/modules/MockUSDC.ts --network localhost"
+  },
+  "keywords": [
+    "hardhat",
+    "ignition",
+    "typescript",
+    "crypto",
+    "backend"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@prisma/client": "^6.1.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "viem": "^2.21.58",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ignition-viem": "^0.15.10",
+    "@nomicfoundation/hardhat-toolbox-viem": "^3.0.0",
+    "@types/express": "^4.17.21",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.10.5",
+    "@types/supertest": "^6.0.2",
+    "hardhat": "^2.22.18",
+    "prisma": "^6.1.0",
+    "supertest": "^7.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

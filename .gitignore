@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.env
+data
+*.db
+*.db-journal
+prisma/*.db
+prisma/*.db-journal
+cache
+artifacts
+typechain-types
+ignition/deployments
+*.log
