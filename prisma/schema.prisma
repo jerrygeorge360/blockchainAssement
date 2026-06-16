@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String        @id
+  depositAddress  String        @unique
+  derivationIndex Int           @unique
+  createdAt       DateTime      @default(now())
+  balance         Balance?
+  ledgerEntries   LedgerEntry[]
+  payouts         Payout[]
+  sweeps          Sweep[]
+  depositObservations DepositObservation[]
+}
+
+model Balance {
+  userId    String   @id
+  available String   @default("0")
+  pending   String   @default("0")
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LedgerEntry {
+  id        String       @id
+  userId    String
+  type      String
+  amount    String
+  txHash    String?
+  status    String
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([txHash])
+}
+
+model DepositObservation {
+  id          String   @id
+  ledgerId    String   @unique
+  userId      String
+  txHash      String
+  logIndex    Int
+  blockNumber Int
+  blockHash   String
+  amount      String
+  status      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([blockNumber])
+}
+
+model Payout {
+  id            String       @id
+  userId        String
+  toAddress     String
+  amount        String
+  status        String
+  txHash        String?
+  failureReason String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Sweep {
+  id            String      @id
+  userId        String
+  fromAddress   String
+  toAddress     String
+  amount        String
+  status        String
+  txHash        String?
+  failureReason String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+model ChainCursor {
+  name             String @id
+  lastDepositBlock Int    @default(0)
+}
+
+model ContractDeployment {
+  id              String   @id
+  name            String
+  address         String
+  chainId         Int
+  txHash          String
+  deployerAddress String
+  blockNumber     String
+  status          String
+  createdAt       DateTime @default(now())
+
+  @@index([name])
+  @@index([chainId])
+  @@unique([name, chainId, address])
+}
+
+model Job {
+  id          String   @id
+  type        String
+  payload     String
+  status      String
+  attempts    Int      @default(0)
+  maxAttempts Int      @default(3)
+  lastError   String?
+  result      String?
+  runAt       DateTime @default(now())
+  lockedAt    DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+  @@index([type])
+  @@index([runAt])
+}
