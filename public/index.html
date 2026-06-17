@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Nextrade Contract Operations</title>
+    <style>
+      :root {
+        --ink: #15211a;
+        --muted: #647067;
+        --paper: #f7f2e8;
+        --panel: #fffaf0;
+        --line: #ded3bd;
+        --accent: #0c7c59;
+        --accent-strong: #07543d;
+        --danger: #a13d2d;
+        --shadow: 0 22px 70px rgba(32, 45, 35, 0.16);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--ink);
+        font-family: Georgia, "Times New Roman", serif;
+        background:
+          radial-gradient(circle at 12% 12%, rgba(12, 124, 89, 0.18), transparent 28rem),
+          linear-gradient(135deg, #efe2c8 0%, #f9f4ea 48%, #dbe8d8 100%);
+      }
+
+      main {
+        width: min(1120px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 48px 0;
+      }
+
+      header {
+        display: grid;
+        gap: 12px;
+        margin-bottom: 28px;
+      }
+
+      h1 {
+        max-width: 780px;
+        margin: 0;
+        font-size: clamp(2.3rem, 6vw, 5.4rem);
+        line-height: 0.9;
+        letter-spacing: -0.06em;
+      }
+
+      p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 1.05rem;
+        line-height: 1.65;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 20px;
+      }
+
+      .card {
+        padding: 24px;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: rgba(255, 250, 240, 0.82);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(10px);
+      }
+
+      .card h2 {
+        margin: 0 0 16px;
+        font-size: 1.35rem;
+      }
+
+      button {
+        width: 100%;
+        border: 0;
+        border-radius: 18px;
+        padding: 16px 18px;
+        color: #fff;
+        background: var(--accent);
+        font: 700 1rem ui-sans-serif, system-ui, sans-serif;
+        cursor: pointer;
+        transition: transform 150ms ease, background 150ms ease;
+      }
+
+      button:hover {
+        transform: translateY(-1px);
+        background: var(--accent-strong);
+      }
+
+      button:disabled {
+        cursor: wait;
+        opacity: 0.65;
+      }
+
+      input {
+        width: 100%;
+        margin: 10px 0;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px 16px;
+        color: var(--ink);
+        background: #fffdf7;
+        font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      pre {
+        overflow: auto;
+        min-height: 180px;
+        margin: 0;
+        border-radius: 20px;
+        padding: 18px;
+        color: #d9fbe9;
+        background: #122019;
+        font-size: 0.85rem;
+        line-height: 1.5;
+      }
+
+      .deployments {
+        display: grid;
+        gap: 12px;
+      }
+
+      .deployment {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 14px;
+        background: #fffdf7;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.82rem;
+        overflow-wrap: anywhere;
+      }
+
+      .status {
+        display: inline-flex;
+        margin-bottom: 10px;
+        border-radius: 999px;
+        padding: 6px 10px;
+        color: #fff;
+        background: var(--accent);
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .error {
+        color: var(--danger);
+      }
+
+      @media (max-width: 820px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Contract Operations Dashboard</h1>
+        <p>Deploy and monitor the assessment ERC-20 contract without running deployment commands manually. The backend uses viem, stores deployments in Prisma, and reads live chain state from the configured RPC.</p>
+      </header>
+
+      <section class="grid">
+        <div class="card">
+          <h2>Deploy MockUSDC</h2>
+          <p>Requires compiled artifacts. Run <code>npm run compile</code> once before deploying.</p>
+          <br>
+          <button id="deploy">Deploy Contract</button>
+          <br><br>
+          <h2>Deployments</h2>
+          <div id="deployments" class="deployments"></div>
+        </div>
+
+        <div class="card">
+          <h2>Monitor Contract</h2>
+          <p>Leave blank to monitor the latest stored MockUSDC deployment.</p>
+          <input id="api-key" placeholder="admin api key">
+          <input id="address" placeholder="0x contract address">
+          <button id="monitor">Refresh Monitor</button>
+          <br><br>
+          <pre id="output">{}</pre>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const deployButton = document.querySelector("#deploy");
+      const monitorButton = document.querySelector("#monitor");
+      const deploymentsEl = document.querySelector("#deployments");
+      const outputEl = document.querySelector("#output");
+      const addressEl = document.querySelector("#address");
+      const apiKeyEl = document.querySelector("#api-key");
+      apiKeyEl.value = localStorage.getItem("admin-api-key") || "";
+
+      async function api(path, options) {
+        const apiKey = apiKeyEl.value.trim();
+        if (apiKey) {
+          localStorage.setItem("admin-api-key", apiKey);
+        }
+        const headers = {
+          ...(options && options.headers ? options.headers : {}),
+          ...(apiKey ? { "x-admin-api-key": apiKey } : {})
+        };
+        const response = await fetch(path, { ...options, headers });
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.error || "Request failed");
+        }
+        return payload;
+      }
+
+      async function refreshDeployments() {
+        const deployments = await api("/admin/contracts/deployments");
+        deploymentsEl.innerHTML = deployments.length
+          ? deployments.map((deployment) => `
+            <div class="deployment">
+              <span class="status">${deployment.status}</span><br>
+              <strong>${deployment.name}</strong><br>
+              ${deployment.address}<br>
+              tx: ${deployment.txHash}<br>
+              block: ${deployment.blockNumber}
+            </div>
+          `).join("")
+          : "<p>No deployments recorded yet.</p>";
+      }
+
+      async function monitor() {
+        const address = addressEl.value.trim();
+        const query = address ? `?address=${encodeURIComponent(address)}` : "";
+        const payload = await api(`/admin/contracts/monitor${query}`);
+        outputEl.textContent = JSON.stringify(payload, null, 2);
+      }
+
+      deployButton.addEventListener("click", async () => {
+        deployButton.disabled = true;
+        outputEl.textContent = "Deploying...";
+        try {
+          const deployment = await api("/admin/contracts/mock-usdc/deploy", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}"
+          });
+          addressEl.value = deployment.address;
+          await refreshDeployments();
+          await monitor();
+        } catch (error) {
+          outputEl.innerHTML = `<span class="error">${error.message}</span>`;
+        } finally {
+          deployButton.disabled = false;
+        }
+      });
+
+      monitorButton.addEventListener("click", async () => {
+        monitorButton.disabled = true;
+        try {
+          await monitor();
+        } catch (error) {
+          outputEl.innerHTML = `<span class="error">${error.message}</span>`;
+        } finally {
+          monitorButton.disabled = false;
+        }
+      });
+
+      refreshDeployments().catch((error) => {
+        deploymentsEl.innerHTML = `<p class="error">${error.message}</p>`;
+      });
+      monitor().catch(() => undefined);
+    </script>
+  </body>
+</html>
