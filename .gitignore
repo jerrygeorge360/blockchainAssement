@@ -4,9 +4,8 @@ coverage
 .env
 .env.*
 !.env.example
-.claude/
-.agent/
-.agents/
+.??*/
+!.github/
 data
 *.db
 *.db-journal
