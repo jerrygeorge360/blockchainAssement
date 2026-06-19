@@ -1,7 +1,7 @@
 {
-  "name": "nextrade-blockchain-assessment",
+  "name": "blockchainassement",
   "version": "1.0.0",
-  "description": "Crypto-to-fiat core backend MVP for deposits, payouts, and sweeps on a single EVM chain.",
+  "description": "Blockchain backend assessment for deposits, payouts, and sweeps on Sepolia.",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc --noEmit",

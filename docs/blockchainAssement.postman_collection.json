@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Nextrade — Crypto-to-Fiat Core Backend",
+    "name": "blockchainAssement",
     "description": "MVP money-movement API: deposits, payouts, sweeps, reorg checks, worker jobs, and admin contract operations. Set the collection variables `baseUrl`, `apiKey`, `adminApiKey`, and `userId` (and `payoutId` after creating a payout).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },

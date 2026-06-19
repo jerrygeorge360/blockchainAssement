@@ -1,7 +1,7 @@
-# LedgerFlow
+# blockchainAssement
 
-This is my implementation of the Nextrade backend assessment. It is a small custodial
-crypto backend for handling deposits, payouts and sweeps on Sepolia.
+This is a small custodial crypto backend for handling deposits, payouts and sweeps on
+Sepolia.
 
 I used TypeScript, Express, Prisma, viem and Hardhat. The token used in the project is a
 mock USDC contract with 6 decimals.
@@ -239,7 +239,7 @@ Deposit sync, payouts, sweeps and reorg checks also have `/async` variants that 
 operation to the job queue.
 
 There is a Postman collection at
-[docs/nextrade.postman_collection.json](docs/nextrade.postman_collection.json).
+[docs/blockchainAssement.postman_collection.json](docs/blockchainAssement.postman_collection.json).
 
 ## Basic API example
 

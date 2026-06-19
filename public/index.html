@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>LedgerFlow Operations</title>
+    <title>blockchainAssement Operations</title>
     <style>
       :root {
         --bg: #07110f;
@@ -106,7 +106,7 @@
   <body>
     <main class="shell">
       <nav class="topbar">
-        <div class="brand"><span class="mark">L</span> LedgerFlow</div>
+        <div class="brand"><span class="mark">B</span> blockchainAssement</div>
         <div class="network"><span class="dot"></span><span id="network-label">Connecting to chain</span></div>
       </nav>
 
@@ -202,7 +202,7 @@
         deployments: $("#deployments"), activity: $("#activity-status"), network: $("#network-label"),
         statContract: $("#stat-contract"), statSupply: $("#stat-supply"), statBlock: $("#stat-block")
       };
-      elements.apiKey.value = localStorage.getItem("ledgerflow-admin-key") || "";
+      elements.apiKey.value = localStorage.getItem("blockchain-assement-admin-key") || "";
 
       function setActivity(label, kind = "") {
         elements.activity.textContent = label;
@@ -216,7 +216,7 @@
 
       async function api(path, options = {}) {
         const key = elements.apiKey.value.trim();
-        if (key) localStorage.setItem("ledgerflow-admin-key", key);
+        if (key) localStorage.setItem("blockchain-assement-admin-key", key);
         const response = await fetch(path, {
           ...options,
           headers: {
