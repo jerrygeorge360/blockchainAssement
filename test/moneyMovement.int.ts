@@ -16,7 +16,8 @@ import { PrismaStore } from "../src/store/prismaStore";
 import { deriveDepositAccount, SigningAccount } from "../src/wallets";
 import { User } from "../src/types";
 
-process.env.DATABASE_URL ??= "file:./test.db";
+process.env.DATABASE_URL ??= "postgresql://blockchain:blockchain@localhost:5432/blockchain?schema=blockchain_test";
+process.env.DIRECT_URL ??= process.env.DATABASE_URL;
 
 const mnemonic = "radar blur cabbage chef fix engine embark joy scheme fiction master release";
 const hardhatTreasuryPrivateKey = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";

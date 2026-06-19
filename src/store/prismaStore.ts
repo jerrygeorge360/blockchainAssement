@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { Balance, ContractDeployment, Job, Payout, Sweep, User } from "../types";
 import { MoneyMovementRepository } from "./moneyMovementRepository";
 
@@ -76,6 +76,22 @@ type DbJob = {
 
 export class PrismaStore implements MoneyMovementRepository {
   constructor(readonly prisma = new PrismaClient()) {}
+
+  private async serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(work, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+        });
+      } catch (error) {
+        const shouldRetry =
+          error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034" && attempt < 4;
+        if (!shouldRetry) {
+          throw error;
+        }
+      }
+    }
+  }
 
   async close(): Promise<void> {
     await this.prisma.$disconnect();
@@ -221,7 +237,7 @@ export class PrismaStore implements MoneyMovementRepository {
     toAddress: string;
     amount: bigint;
   }): Promise<Payout> {
-    const payout = await this.prisma.$transaction(async (tx) => {
+    const payout = await this.serializable(async (tx) => {
       const balance = await tx.balance.findUniqueOrThrow({ where: { userId: params.userId } });
       if (BigInt(balance.available) < params.amount) {
         throw new Error("INSUFFICIENT_BALANCE");
@@ -336,7 +352,7 @@ export class PrismaStore implements MoneyMovementRepository {
   }
 
   async markPayoutConfirmed(id: string, txHash: string): Promise<Payout> {
-    const payout = await this.prisma.$transaction(async (tx) => {
+    const payout = await this.serializable(async (tx) => {
       const existing = await tx.payout.findUniqueOrThrow({ where: { id } });
       if (existing.status === "confirmed" || existing.status === "failed") {
         return existing;
@@ -371,7 +387,7 @@ export class PrismaStore implements MoneyMovementRepository {
   }
 
   async markPayoutFailed(id: string, reason: string): Promise<Payout> {
-    const payout = await this.prisma.$transaction(async (tx) => {
+    const payout = await this.serializable(async (tx) => {
       const existing = await tx.payout.findUniqueOrThrow({ where: { id } });
       if (existing.status === "failed" || existing.status === "confirmed") {
         return existing;
