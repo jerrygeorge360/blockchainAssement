@@ -154,6 +154,21 @@ export class PrismaStore implements MoneyMovementRepository {
     return toBalance(balance);
   }
 
+  async totalUserBalances(): Promise<{ available: bigint; pending: bigint }> {
+    // Amounts are stored as decimal strings, so they are summed with BigInt in code
+    // rather than with a SQL aggregate.
+    const balances = await this.prisma.balance.findMany({
+      select: { available: true, pending: true }
+    });
+    return balances.reduce(
+      (totals, balance) => ({
+        available: totals.available + BigInt(balance.available),
+        pending: totals.pending + BigInt(balance.pending)
+      }),
+      { available: 0n, pending: 0n }
+    );
+  }
+
   async getLastDepositBlock(): Promise<number> {
     const cursor = await this.prisma.chainCursor.upsert({
       where: { name: cursorName },

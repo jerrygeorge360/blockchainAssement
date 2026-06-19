@@ -140,6 +140,17 @@ export function createApp(
     res.json(await service.getTreasuryLiquidity());
   }));
 
+  app.get("/reconciliation", asyncHandler(async (_req, res) => {
+    res.json(await service.reconcileBalances());
+  }));
+
+  app.post("/reconciliation/async", asyncHandler(async (_req, res) => {
+    if (!worker) {
+      throw new Error("WORKER_QUEUE_DISABLED");
+    }
+    res.status(202).json(await worker.enqueue("reconcile_balances"));
+  }));
+
   app.get("/jobs", asyncHandler(async (_req, res) => {
     if (!worker) {
       throw new Error("WORKER_QUEUE_DISABLED");

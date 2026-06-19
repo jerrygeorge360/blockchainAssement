@@ -104,6 +104,8 @@ export class WorkerQueue {
         return this.service.checkReorgs(payload.depth);
       case "reconcile_transactions":
         return this.service.reconcileTransactions();
+      case "reconcile_balances":
+        return this.service.reconcileBalances();
       default:
         throw new Error(`UNKNOWN_JOB_TYPE:${type}`);
     }

@@ -257,6 +257,50 @@ export class MoneyMovementService {
     return result;
   }
 
+  /**
+   * Solvency reconciliation: compare what the platform owes users (internal liabilities)
+   * against the tokens it actually controls on-chain (deposit wallets + treasury).
+   *
+   * Invariant for a healthy custodial system: on-chain holdings >= user liabilities. Any
+   * surplus is company float; a negative surplus is a deficit alarm. Note this can read
+   * transiently negative while a payout is broadcast-but-not-yet-confirmed (the chain
+   * transfer has landed but the pending hold is still counted) — `reconcileTransactions`
+   * settles those. Run this on a schedule / after incidents, not in the request hot path.
+   */
+  async reconcileBalances(): Promise<{
+    liabilities: { available: string; pending: string; total: string };
+    onChain: { depositWallets: string; treasury: string; total: string };
+    surplus: string;
+    solvent: boolean;
+  }> {
+    const users = await this.store.listUsers();
+    const liabilities = await this.store.totalUserBalances();
+    const totalLiabilities = liabilities.available + liabilities.pending;
+
+    let depositWallets = 0n;
+    for (const user of users) {
+      depositWallets += await this.chain.tokenBalance(user.depositAddress);
+    }
+    const treasury = await this.chain.tokenBalance(this.config.TREASURY_ADDRESS);
+    const onChainTotal = depositWallets + treasury;
+    const surplus = onChainTotal - totalLiabilities;
+
+    return {
+      liabilities: {
+        available: liabilities.available.toString(),
+        pending: liabilities.pending.toString(),
+        total: totalLiabilities.toString()
+      },
+      onChain: {
+        depositWallets: depositWallets.toString(),
+        treasury: treasury.toString(),
+        total: onChainTotal.toString()
+      },
+      surplus: surplus.toString(),
+      solvent: surplus >= 0n
+    };
+  }
+
   async getTreasuryLiquidity(): Promise<{
     treasuryAddress: string;
     tokenBalance: string;

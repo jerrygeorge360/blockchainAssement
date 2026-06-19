@@ -500,3 +500,54 @@ describe("transaction reliability", function () {
     await store.close();
   });
 });
+
+describe("balance reconciliation", function () {
+  this.timeout(120_000);
+
+  function reconConfig() {
+    return loadConfig({
+      RPC_URL: "http://127.0.0.1:8545",
+      TOKEN_ADDRESS: "0x0000000000000000000000000000000000000abc",
+      TREASURY_ADDRESS: "0x0000000000000000000000000000000000000def",
+      HD_MNEMONIC: mnemonic,
+      DEPOSIT_CONFIRMATIONS: 0
+    });
+  }
+
+  it("reports solvency from internal liabilities versus on-chain holdings", async () => {
+    const store = new PrismaStore(new PrismaClient());
+    await store.reset();
+    const chain = new StubChain();
+    chain.current = 5;
+    const service = new MoneyMovementService(reconConfig(), store, chain);
+
+    const user = await service.createUser("recon-user");
+    chain.transfers = [{
+      from: "0x0000000000000000000000000000000000000000",
+      to: user.depositAddress,
+      value: usdc(30),
+      transactionHash: "0xrecon-deposit",
+      blockNumber: 2,
+      blockHash: "0xblock2",
+      index: 0
+    }];
+    expect((await service.syncDeposits()).deposits).to.equal(1);
+
+    // We owe the user 30; the same 30 still sits in their deposit wallet on-chain.
+    chain.tokenBalances.set(user.depositAddress.toLowerCase(), usdc(30));
+    const solvent = await service.reconcileBalances();
+    expect(solvent.liabilities.total).to.equal(usdc(30).toString());
+    expect(solvent.onChain.total).to.equal(usdc(30).toString());
+    expect(solvent.surplus).to.equal("0");
+    expect(solvent.solvent).to.equal(true);
+
+    // A deficit: on-chain holdings fall below what we owe.
+    chain.tokenBalances.set(user.depositAddress.toLowerCase(), usdc(20));
+    const deficit = await service.reconcileBalances();
+    expect(deficit.onChain.total).to.equal(usdc(20).toString());
+    expect(deficit.surplus).to.equal((usdc(20) - usdc(30)).toString());
+    expect(deficit.solvent).to.equal(false);
+
+    await store.close();
+  });
+});

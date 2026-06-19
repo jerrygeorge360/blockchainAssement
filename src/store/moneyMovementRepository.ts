@@ -7,6 +7,7 @@ export interface MoneyMovementRepository {
   createUser(id: string, depositAddress: string, derivationIndex: number): Promise<User>;
   nextDerivationIndex(): Promise<number>;
   getBalance(userId: string): Promise<Balance>;
+  totalUserBalances(): Promise<{ available: bigint; pending: bigint }>;
   getLastDepositBlock(): Promise<number>;
   createDepositIfNew(params: {
     ledgerId: string;
