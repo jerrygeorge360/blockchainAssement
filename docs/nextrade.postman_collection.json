@@ -1,0 +1,233 @@
+{
+  "info": {
+    "name": "Nextrade — Crypto-to-Fiat Core Backend",
+    "description": "MVP money-movement API: deposits, payouts, sweeps, reorg checks, worker jobs, and admin contract operations. Set the collection variables `baseUrl`, `apiKey`, `adminApiKey`, and `userId` (and `payoutId` after creating a payout).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "apiKey", "value": "change-this-api-key" },
+    { "key": "adminApiKey", "value": "change-this-admin-key" },
+    { "key": "userId", "value": "alice" },
+    { "key": "payoutId", "value": "" },
+    { "key": "externalAddress", "value": "0x000000000000000000000000000000000000dEaD" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Create user",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"id\": \"{{userId}}\"\n}" },
+            "url": "{{baseUrl}}/users"
+          }
+        },
+        {
+          "name": "Get deposit address",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/users/{{userId}}/deposit-address"
+          }
+        },
+        {
+          "name": "Get balance",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/users/{{userId}}/balance"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deposits",
+      "item": [
+        {
+          "name": "Sync deposits",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/sync/deposits"
+          }
+        },
+        {
+          "name": "Sync deposits (async)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/sync/deposits/async"
+          }
+        },
+        {
+          "name": "Reorg check",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"depth\": 12\n}" },
+            "url": "{{baseUrl}}/sync/reorg-check"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payouts",
+      "item": [
+        {
+          "name": "Create payout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.id) { pm.collectionVariables.set('payoutId', body.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"toAddress\": \"{{externalAddress}}\",\n  \"amount\": \"1000000\"\n}"
+            },
+            "url": "{{baseUrl}}/payouts"
+          }
+        },
+        {
+          "name": "Create payout (async)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"toAddress\": \"{{externalAddress}}\",\n  \"amount\": \"1000000\"\n}"
+            },
+            "url": "{{baseUrl}}/payouts/async"
+          }
+        },
+        {
+          "name": "Get payout",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/payouts/{{payoutId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sweeps",
+      "item": [
+        {
+          "name": "Sweep one user",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\"\n}" },
+            "url": "{{baseUrl}}/sweeps"
+          }
+        },
+        {
+          "name": "Sweep all users",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/sweeps"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Treasury & jobs",
+      "item": [
+        {
+          "name": "Treasury liquidity",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/treasury/liquidity"
+          }
+        },
+        {
+          "name": "List jobs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/jobs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin — contracts",
+      "item": [
+        {
+          "name": "Deploy MockUSDC",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-admin-api-key", "value": "{{adminApiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/admin/contracts/mock-usdc/deploy"
+          }
+        },
+        {
+          "name": "List deployments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-admin-api-key", "value": "{{adminApiKey}}" }],
+            "url": "{{baseUrl}}/admin/contracts/deployments"
+          }
+        },
+        {
+          "name": "Monitor contract",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-admin-api-key", "value": "{{adminApiKey}}" }],
+            "url": "{{baseUrl}}/admin/contracts/monitor"
+          }
+        }
+      ]
+    }
+  ]
+}
