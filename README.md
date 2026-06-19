@@ -1,294 +1,295 @@
-# Nextrade Senior Backend Engineer Assessment
+# Nextrade — Crypto-to-Fiat Core Backend (MVP)
 
-TypeScript backend MVP for the core crypto money movement lifecycle on one chain.
+A TypeScript backend that implements the core money-movement lifecycle for a custodial
+crypto-to-fiat platform on a **single EVM chain**: **deposits**, **payouts**, and
+**sweeps**. The emphasis is on correctness, custody boundaries, failure handling, and
+auditability — not feature breadth.
 
-Chosen scope:
+> Scope chosen for the assessment:
+> - **Chain / environment:** one EVM network (local Hardhat, chain id `31337`).
+> - **Asset:** ERC-20 `MockUSDC` (6 decimals).
+> - **Stack:** Express + viem + TypeScript, Prisma ORM (SQLite locally, Postgres-shaped).
+> - **Tooling:** Hardhat + Hardhat Ignition for compile/deploy/test.
 
-- Chain: EVM-compatible local Hardhat network
-- Asset: ERC-20 `MockUSDC` with 6 decimals
-- Test/deployment tooling: Hardhat Ignition
-- Backend: Express + viem + TypeScript
-- Persistence: Prisma ORM with SQLite by default
-- Contract operations: browser dashboard backed by viem deployment APIs
+For the *why* behind the design, see [docs/ASSESSMENT_CASE.md](docs/ASSESSMENT_CASE.md).
+For a full file-by-file walkthrough, see [docs/CODEBASE_GUIDE.md](docs/CODEBASE_GUIDE.md).
 
-## What This Implements
+---
 
-- Deposit address creation per user using deterministic HD wallet derivation.
-- Deposit sync from on-chain ERC-20 `Transfer` logs into internal balances.
-- Payouts from treasury wallet to external addresses with internal balance holds.
-- Sweeps from user deposit wallets back to treasury so funds do not sit idle.
-- Failure handling for invalid users, overdrawn payouts, reverted transactions, duplicate deposit syncs, and deposit wallets without gas for sweeping.
-- Async worker queue for deposit sync, payouts, sweeps, and reorg checks.
-- Reorg-aware deposit observations with rollback support.
-- Treasury liquidity reserve checks before payouts.
-- API-key authentication and in-memory rate limiting.
+## 1. The three money movements
 
-## Architecture
+| Movement | What it does | Endpoint |
+| --- | --- | --- |
+| **Deposit** | Each user gets a unique, deterministic deposit address. Incoming ERC-20 `Transfer` logs are observed, confirmed, deduplicated, and credited to the user's internal balance. | `POST /sync/deposits` |
+| **Payout** | Withdraw to an external address using a **hold → broadcast → confirm/release** flow funded from the treasury. | `POST /payouts` |
+| **Sweep** | Move idle funds from per-user deposit wallets back to the treasury so they don't sit idle. | `POST /sweeps` |
+
+The **internal ledger is the source of truth** for user spendable funds. On-chain balances
+are treated as *observed inputs* (for deposits) and *operational inventory* (for
+payouts/sweeps) — never as the user's accounting state.
+
+---
+
+## 2. How the constraints are met
+
+The assessment lists four hard constraints. Here is where each is satisfied:
+
+- **Single chain, single environment** — one chain id, one RPC, one token. No
+  multi-chain abstractions are exercised at runtime (though the adapter boundary keeps
+  the option open).
+- **User balances tracked internally** — `Balance` (available / pending) is mutated only
+  through explicit `LedgerEntry` rows inside Prisma transactions. Balances are never
+  inferred from chain reads.
+- **Key / seed management best practices** — deposit wallets are **derived** from an HD
+  mnemonic (`m/44'/60'/0'/0/index`); **private keys are never persisted**. Index `0` is
+  reserved for the treasury fallback; user wallets start at index `1`. The mnemonic is the
+  only secret, and the documented production path replaces it with KMS/HSM signing.
+- **Failures are handled, not just the happy path** — overdrawn payouts, treasury
+  illiquidity, reverted transactions, duplicate deposit syncs, deposit wallets without gas
+  for sweeping, chain reorgs, and concurrent treasury spends are all handled explicitly and
+  covered by tests.
+
+---
+
+## 3. Architecture
 
 ```text
-Client/API
-  -> Express routes
-  -> MoneyMovementService
-  -> MoneyMovementRepository interface
-  -> PrismaStore repository implementation
-  -> BlockchainAdapter interface
-  -> EvmViemAdapter plugin
-  -> TokenClient / viem public and wallet clients
-  -> SQLite database + Hardhat EVM + Ignition-deployed MockUSDC
+Client / API
+  → Express routes + middleware (auth, rate limit, validation)      src/app.ts
+    → MoneyMovementService            (business rules, orchestration) src/moneyMovementService.ts
+      → MoneyMovementRepository       (persistence interface)         src/store/moneyMovementRepository.ts
+        → PrismaStore                 (SQLite implementation)         src/store/prismaStore.ts
+      → BlockchainAdapter             (chain interface)               src/blockchain/blockchainAdapter.ts
+        → EvmViemAdapter              (viem plugin)                   src/blockchain/plugins/evmViemAdapter.ts
+          → TokenClient / viem clients                                src/chain/*
+  → WorkerQueue                       (async jobs, persisted)         src/workerQueue.ts
+  → DeploymentService                 (deploy/monitor contract)       src/deploymentService.ts
 ```
 
-Patterns used:
+**Patterns used deliberately:**
 
-- Adapter/plugin pattern: `MoneyMovementService` depends on `BlockchainAdapter`, not EVM, viem, Sepolia, Polygon, BSC, or Solana specifics.
-- Strategy pattern: sweep behavior is isolated behind `SweepStrategy`; the MVP uses `ThresholdSweepStrategy`.
-- State machine pattern: payout/sweep lifecycle transitions are validated by `TransactionStateMachine`.
-- Repository pattern: database access is behind `MoneyMovementRepository`; Prisma is the current implementation.
-- Job/worker pattern: async blockchain tasks are persisted as `Job` records and drained by `WorkerQueue`.
-- Ledger pattern: internal balances are updated through ledger entries, not inferred directly from chain balances.
+- **Adapter / plugin** — the service depends on `BlockchainAdapter`, not on viem or any
+  specific chain. Swapping chains means writing a new plugin, not touching business logic.
+- **Repository** — Prisma is hidden behind `MoneyMovementRepository`; the service issues no
+  ORM calls directly.
+- **Ledger** — balances move through append-only ledger entries and `available`/`pending`
+  holds, giving a full audit trail.
+- **State machine** — `TransactionStateMachine` validates payout/sweep transitions
+  (`pending → broadcast → confirmed | failed | skipped`).
+- **Strategy** — sweep rules live behind `SweepStrategy` (`ThresholdSweepStrategy`:
+  skip-below-threshold / fail-on-no-gas / sweep).
+- **Job / worker** — long-running blockchain work is persisted as `Job` rows and drained by
+  an in-process `WorkerQueue` with retry + backoff.
 
-For the assessment rationale, see:
+---
 
-```text
-docs/ASSESSMENT_CASE.md
-```
+## 4. Correctness & edge cases
 
-The internal balance is the source of truth for user spendable funds. On-chain balances are observed inputs for deposits and operational inventory for payouts/sweeps.
+These are the parts I'd most want a reviewer to look at:
 
-Deposit addresses are derived from `HD_MNEMONIC`:
+- **Idempotent deposits.** Each credit is keyed `deposit:<txHash>:<logIndex>`. Re-running
+  the scanner cannot double-credit. A persisted `ChainCursor` lets the scanner resume.
+- **Confirmation depth as a business parameter.** `DEPOSIT_CONFIRMATIONS` controls how far
+  behind head the scanner credits, reflecting per-chain finality risk.
+- **Hold-then-broadcast payouts.** Funds move `available → pending` *before* broadcast. On
+  success the hold is released; on any failure the held amount is returned to `available`
+  and the reason is recorded — so a failed withdrawal can never silently lose user funds.
+- **Treasury liquidity is reservation-aware.** A payout is admitted only if the treasury's
+  spendable balance, **net of already-held in-flight payouts**, covers it. This closes a
+  time-of-check/time-of-use race where two concurrent payouts could each pass against the
+  same on-chain balance and jointly overdraw the treasury.
+- **Serialized treasury broadcasts.** Treasury transfers are serialized so concurrent
+  payouts can't collide on the same nonce; confirmation waits still overlap.
+- **Reorg awareness.** Confirmed deposits are stored as `DepositObservation`s with their
+  block hash. `POST /sync/reorg-check` re-reads block hashes within a depth window; on a
+  mismatch the credit is rolled back, a compensating ledger entry is written, and the scan
+  cursor rewinds to **just before the earliest reorged block** so every affected block is
+  re-scanned.
+- **Single-writer serialization.** User creation, deposit sync, and payout holds run
+  through an in-process promise queue to avoid interleaved balance mutations.
 
-- Index `0` is reserved for the treasury fallback wallet.
-- User deposit wallets start at index `1`.
-- Private keys are not stored in the database.
+Full reasoning for each is in [docs/CODEBASE_GUIDE.md](docs/CODEBASE_GUIDE.md) §"Correctness deep-dive".
 
-For production, I would replace the mnemonic environment variable with KMS/HSM-backed signing, move the Prisma datasource from SQLite to Postgres, and run the worker queue as a dedicated worker deployment.
+---
 
-## Requirements
+## 5. Requirements
 
-- Node.js 22+
-- npm 10+
+- Node.js **22+**
+- npm **10+**
 
-## Setup
+## 6. Setup
 
 ```bash
-npm install
+npm install                 # also runs prisma generate (postinstall)
 cp .env.example .env
-npm run db:push
-npm run compile
+npm run db:push             # create the SQLite schema (dev.db)
+npm run compile             # compile MockUSDC -> artifacts/
 ```
 
-## Run Tests
+Key environment variables (full list in [.env.example](.env.example)):
 
-The test suite deploys `MockUSDC` through Hardhat Ignition, prepares the Prisma database, and exercises the HTTP API against real local-chain transactions.
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `RPC_URL` / `CHAIN_ID` | EVM endpoint and chain id | `http://127.0.0.1:8545` / `31337` |
+| `TOKEN_ADDRESS` | Deployed `MockUSDC` address (**required**) | — |
+| `TREASURY_ADDRESS` | Hot treasury address | — |
+| `TREASURY_PRIVATE_KEY` | Optional explicit treasury key; otherwise HD index `0` | — |
+| `HD_MNEMONIC` | Seed for deterministic deposit wallets (**required**) | — |
+| `DEPOSIT_CONFIRMATIONS` | Confirmation depth before crediting | `1` |
+| `SWEEP_MIN_TOKEN_UNITS` | Skip sweeps below this | `1_000_000` (1 USDC) |
+| `SWEEP_GAS_RESERVE_WEI` | Min native balance to attempt a sweep | `1e15` |
+| `TREASURY_MIN_TOKEN_UNITS` | Treasury reserve kept back from payouts | `10_000_000` (10 USDC) |
+| `API_KEY` / `ADMIN_API_KEY` | Optional auth (≥16 chars) | unset = open |
+| `WORKER_ENABLED` / `WORKER_POLL_MS` | In-process worker toggle / interval | `true` / `2000` |
+| `REORG_CHECK_DEPTH` | Default reorg scan depth | `12` |
+
+> If `API_KEY`/`ADMIN_API_KEY` are unset, auth middleware is a no-op (handy for local
+> review). Set them to enable `x-api-key` / `x-admin-api-key` enforcement.
+
+## 7. Run locally
+
+```bash
+# terminal 1 — local chain
+npx hardhat node
+
+# terminal 2 — compile + deploy the token
+npm run compile
+npm run deploy:local          # or deploy via the dashboard (below)
+# copy the deployed address into .env as TOKEN_ADDRESS
+
+# terminal 3 — API
+npm start                     # http://localhost:3000
+```
+
+**Operations dashboard:** open `http://localhost:3000/dashboard` to deploy `MockUSDC`,
+list deployments, and monitor live contract state via viem — no CLI needed. Enter your
+`ADMIN_API_KEY` in the dashboard if it is configured.
+
+## 8. Run tests
 
 ```bash
 npm test
 ```
 
-Covered scenarios:
+The suite deploys `MockUSDC` through Hardhat Ignition, prepares the Prisma DB, and drives
+the **real HTTP API against real on-chain transactions and event logs** (not mocks):
 
-- User creation and deposit address generation.
-- Deposit sync credits internal balance from ERC-20 transfer logs.
-- Payout debits internal balance and sends tokens externally.
-- Sweep moves deposit-wallet funds to treasury.
-- Overdrawn payout rejection.
-- Sweep failure when the deposit wallet lacks gas.
+- deposit address creation + deposit sync credits internal balance
+- payout debits internal balance and transfers tokens externally
+- sweep moves deposit-wallet funds to treasury
+- overdrawn payout is rejected without touching available balance
+- sweep fails cleanly (`INSUFFICIENT_GAS`) when a deposit wallet has no gas
+- **two concurrent payouts** don't collide on a treasury nonce (both confirm)
+- **two concurrent payouts** that jointly exceed liquidity → exactly one is rejected
+- a **multi-block reorg** rolls back affected credits and rewinds the cursor to the
+  earliest reorged block (uses a controllable chain stub for determinism)
 
-## Run Locally
+---
 
-Start a local chain:
+## 9. API reference & examples
 
-```bash
-npx hardhat node
-```
-
-Compile contracts in a second terminal:
-
-```bash
-npm run compile
-```
-
-Start the API:
+Auth headers (only needed if the keys are configured):
 
 ```bash
-npm start
+-H 'x-api-key: change-this-api-key'          # user/API routes
+-H 'x-admin-api-key: change-this-admin-key'  # /admin routes
 ```
 
-Open the dashboard:
-
-```text
-http://localhost:3000/dashboard
-```
-
-From the dashboard, you can:
-
-- deploy `MockUSDC`
-- list previous deployments
-- monitor the latest deployment or a specific contract address
-
-Set `ADMIN_API_KEY` in `.env` and enter the same value in the dashboard. Admin routes use the `x-admin-api-key` header when this value is configured.
-
-The CLI deployment script is still available for reviewers who prefer Hardhat Ignition directly:
-
-```bash
-npm run deploy:local
-```
-
-Copy the deployed or dashboard-created `MockUSDC` address into `.env` as `TOKEN_ADDRESS` before using deposit, payout, and sweep endpoints.
-
-## API Examples
-
-If `API_KEY` is configured, include it on API requests:
-
-```bash
--H 'x-api-key: change-this-api-key'
-```
-
-Admin dashboard/API requests use:
-
-```bash
--H 'x-admin-api-key: change-this-admin-key'
-```
+| Method & path | Purpose |
+| --- | --- |
+| `GET /health` | Liveness (no auth) |
+| `POST /users` | Create user + derive deposit address |
+| `GET /users/:id/deposit-address` | Fetch a user's deposit address |
+| `GET /users/:id/balance` | Internal available / pending balance |
+| `POST /sync/deposits` | Scan + credit confirmed deposits |
+| `POST /sync/reorg-check` | Re-validate confirmed deposits, roll back reorged ones |
+| `POST /payouts` | Synchronous payout (hold → broadcast → confirm) |
+| `GET /payouts/:id` | Payout status |
+| `POST /sweeps` | Sweep one user (`{userId}`) or all (`{}`) |
+| `GET /treasury/liquidity` | Treasury balance, reserve, in-flight, available |
+| `POST /sync/deposits/async`, `/payouts/async`, `/sweeps/async`, `/sync/reorg-check/async` | Enqueue as worker jobs |
+| `GET /jobs`, `GET /jobs/:id` | Inspect worker jobs |
+| `POST /admin/contracts/mock-usdc/deploy` | Deploy token (admin) |
+| `GET /admin/contracts/deployments` | List deployments (admin) |
+| `GET /admin/contracts/monitor` | Live contract state (admin) |
 
 Create a user:
 
 ```bash
 curl -s -X POST http://localhost:3000/users \
-  -H 'content-type: application/json' \
-  -d '{"id":"alice"}'
+  -H 'content-type: application/json' -d '{"id":"alice"}'
 ```
 
-Get deposit address:
-
-```bash
-curl -s http://localhost:3000/users/alice/deposit-address
-```
-
-Sync deposits after tokens are transferred to the deposit address:
-
-```bash
-curl -s -X POST http://localhost:3000/sync/deposits \
-  -H 'content-type: application/json' \
-  -d '{}'
-```
-
-For a local manual deposit, mint and transfer from a Hardhat console:
+Fund a deposit address locally (Hardhat console), then sync:
 
 ```bash
 npx hardhat console --network localhost
 ```
-
 ```js
 const [wallet] = await viem.getWalletClients();
 const token = await viem.getContractAt("MockUSDC", process.env.TOKEN_ADDRESS);
 await token.write.mint([wallet.account.address, 100_000_000n]);
 await token.write.transfer(["<USER_DEPOSIT_ADDRESS>", 25_000_000n]);
 ```
-
-Check balance:
-
 ```bash
+curl -s -X POST http://localhost:3000/sync/deposits -H 'content-type: application/json' -d '{}'
 curl -s http://localhost:3000/users/alice/balance
 ```
 
-Create payout:
+Payout, then sweep:
 
 ```bash
-curl -s -X POST http://localhost:3000/payouts \
-  -H 'content-type: application/json' \
+curl -s -X POST http://localhost:3000/payouts -H 'content-type: application/json' \
   -d '{"userId":"alice","toAddress":"0x000000000000000000000000000000000000dEaD","amount":"1000000"}'
-```
 
-Sweep one user:
-
-```bash
-curl -s -X POST http://localhost:3000/sweeps \
-  -H 'content-type: application/json' \
+curl -s -X POST http://localhost:3000/sweeps -H 'content-type: application/json' \
   -d '{"userId":"alice"}'
 ```
 
-Sweep all users:
+Treasury liquidity / reorg check / jobs:
 
 ```bash
-curl -s -X POST http://localhost:3000/sweeps \
-  -H 'content-type: application/json' \
-  -d '{}'
+curl -s http://localhost:3000/treasury/liquidity
+curl -s -X POST http://localhost:3000/sync/reorg-check -H 'content-type: application/json' -d '{"depth":12}'
+curl -s http://localhost:3000/jobs
 ```
 
-Queue an async payout:
+A ready-to-import Postman collection lives at
+[docs/nextrade.postman_collection.json](docs/nextrade.postman_collection.json).
 
-```bash
-curl -s -X POST http://localhost:3000/payouts/async \
-  -H 'content-type: application/json' \
-  -H 'x-api-key: change-this-api-key' \
-  -d '{"userId":"alice","toAddress":"0x000000000000000000000000000000000000dEaD","amount":"1000000"}'
-```
+---
 
-Inspect worker jobs:
+## 10. Database
 
-```bash
-curl -s http://localhost:3000/jobs \
-  -H 'x-api-key: change-this-api-key'
-```
+Prisma with SQLite by default (`DATABASE_URL="file:./dev.db"`). Schema in
+[prisma/schema.prisma](prisma/schema.prisma): users, balances, ledger entries, payouts,
+sweeps, deposit observations, scan cursor, async jobs, and contract deployments. **No
+private keys are stored.** Inspect with `npx prisma studio`.
 
-Run a reorg check:
+To move to Postgres for production, switch the datasource provider — the model structure
+is unchanged.
 
-```bash
-curl -s -X POST http://localhost:3000/sync/reorg-check \
-  -H 'content-type: application/json' \
-  -H 'x-api-key: change-this-api-key' \
-  -d '{"depth":12}'
-```
+---
 
-Check treasury liquidity:
+## 11. Trade-offs (MVP scope)
 
-```bash
-curl -s http://localhost:3000/treasury/liquidity \
-  -H 'x-api-key: change-this-api-key'
-```
+- **SQLite** for easy local review; production uses Postgres with the same models.
+- **In-process worker** drained in-process for reviewability; production runs dedicated
+  workers with DB-level locking or a managed queue.
+- **In-memory rate limiter**; production uses a shared store (Redis).
+- **Payouts wait one confirmation in the request path** for simplicity; production
+  broadcasts fast and confirms asynchronously.
+- **Manual deposit sync** via `POST /sync/deposits`; production runs a continuous scanner
+  over finalized blocks.
+- **Sweeps need gas on each deposit wallet**; production needs a gas station / batched
+  top-ups / account abstraction. The MVP surfaces `INSUFFICIENT_GAS` rather than hiding it.
+- **Plaintext mnemonic in `.env`** for local determinism only; production uses KMS/HSM.
+- **Reorg rollback handles the credited case**; an operator workflow for deficits (funds
+  already spent before a reorg is detected) is documented but not built.
 
-## Database
+## 12. What I'd build next
 
-By default, Prisma uses SQLite:
-
-```text
-DATABASE_URL="file:./dev.db"
-```
-
-The schema is defined in:
-
-```text
-prisma/schema.prisma
-```
-
-It stores users, internal balances, ledger entries, payouts, sweeps, async jobs, contract deployments, deposit observations, and the deposit scanner cursor. It does not store private keys.
-
-Prepare the database:
-
-```bash
-npm run db:push
-```
-
-Open Prisma Studio if you want to inspect state:
-
-```bash
-npx prisma studio
-```
-
-## Trade-Offs
-
-- SQLite keeps the assessment easy to run locally. Production should use Postgres with the same Prisma model structure.
-- The worker queue is persisted in Prisma and drained in-process for reviewability. Production should run dedicated workers with database-level locking or a managed queue.
-- Reorg rollback handles confirmed deposit observations whose block hash changes. Production should also add operator workflows for deficits if a user spends funds before a reorg is detected.
-- Rate limiting is in-memory for this MVP. Production should use a shared store such as Redis.
-- Payouts wait for one confirmation in the request path to keep the MVP simple. Production should broadcast quickly and confirm asynchronously.
-- Deposit sync is manual through `POST /sync/deposits`. Production should run a worker that continuously scans finalized blocks.
-- Sweeps require gas on each deposit wallet. Production systems usually operate a gas station or account-abstraction strategy to fund sweep gas safely.
-- The mock token is mintable for local testing only.
-
-## Submission Notes
-
-Suggested email subject:
-
-```text
-Senior Backend Engineer Assessment – Jerry George
+KMS/HSM signing adapter · dedicated worker deployment · payout idempotency keys · per-user
+authorization · Postgres migrations · reversible pending deposits for high-value chains ·
+Redis rate limiting · metrics/tracing/alerting · compliance hooks · admin recovery tooling.
 ```
