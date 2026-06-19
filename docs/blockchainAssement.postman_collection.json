@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "blockchainAssement",
-    "description": "MVP money-movement API: deposits, payouts, sweeps, reorg checks, worker jobs, and admin contract operations. Set the collection variables `baseUrl`, `apiKey`, `adminApiKey`, and `userId` (and `payoutId` after creating a payout).",
+    "description": "MVP money-movement API: deposits, payouts, sweeps, reorg checks, reconciliation, worker jobs, and admin contract operations. Includes a 'Failure & edge cases' folder covering auth, validation, and error paths (each asserts its expected non-2xx status). Set the collection variables `baseUrl`, `apiKey`, `adminApiKey`, and `userId` (and `payoutId` after creating a payout).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -200,6 +200,14 @@
           }
         },
         {
+          "name": "Reconciliation (solvency)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/reconciliation"
+          }
+        },
+        {
           "name": "List jobs",
           "request": {
             "method": "GET",
@@ -253,6 +261,121 @@
             "method": "GET",
             "header": [{ "key": "x-admin-api-key", "value": "{{adminApiKey}}" }],
             "url": "{{baseUrl}}/admin/contracts/monitor"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Failure & edge cases",
+      "description": "Negative paths showing auth, validation, and error handling. Each request asserts its expected non-2xx status. The auth cases assume API_KEY/ADMIN_API_KEY are configured on the target instance.",
+      "item": [
+        {
+          "name": "Missing API key -> 401",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"] } }],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/{{userId}}/balance"
+          }
+        },
+        {
+          "name": "Unknown user balance -> 404 USER_NOT_FOUND",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('404 Not Found', () => pm.response.to.have.status(404));"] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/users/does-not-exist/balance"
+          }
+        },
+        {
+          "name": "Payout invalid address -> 400 INVALID_ADDRESS",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('400 Bad Request', () => pm.response.to.have.status(400));"] } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"toAddress\": \"0xZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\",\n  \"amount\": \"1000000\"\n}" },
+            "url": "{{baseUrl}}/payouts"
+          }
+        },
+        {
+          "name": "Payout zero amount -> 400 INVALID_AMOUNT",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('400 Bad Request', () => pm.response.to.have.status(400));"] } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"toAddress\": \"{{externalAddress}}\",\n  \"amount\": \"0\"\n}" },
+            "url": "{{baseUrl}}/payouts"
+          }
+        },
+        {
+          "name": "Payout missing fields -> 400 (validation)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('400 Bad Request', () => pm.response.to.have.status(400));"] } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/payouts"
+          }
+        },
+        {
+          "name": "Overdrawn payout -> 400 (INSUFFICIENT_BALANCE / TREASURY_LIQUIDITY_LOW)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('400 Bad Request', () => pm.response.to.have.status(400));"] } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"toAddress\": \"{{externalAddress}}\",\n  \"amount\": \"999999999999999\"\n}" },
+            "url": "{{baseUrl}}/payouts"
+          }
+        },
+        {
+          "name": "Unknown payout id -> 404 PAYOUT_NOT_FOUND",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('404 Not Found', () => pm.response.to.have.status(404));"] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/payouts/does-not-exist"
+          }
+        },
+        {
+          "name": "Sweep unknown user -> 404 USER_NOT_FOUND",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('404 Not Found', () => pm.response.to.have.status(404));"] } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"does-not-exist\"\n}" },
+            "url": "{{baseUrl}}/sweeps"
+          }
+        },
+        {
+          "name": "Admin route without admin key -> 401",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/admin/contracts/deployments"
+          }
+        },
+        {
+          "name": "Unknown job id -> 404 JOB_NOT_FOUND",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('404 Not Found', () => pm.response.to.have.status(404));"] } }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-api-key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/jobs/does-not-exist"
           }
         }
       ]
