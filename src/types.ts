@@ -27,8 +27,10 @@ export type Payout = {
   userId: string;
   toAddress: string;
   amount: string;
-  status: "pending" | "broadcast" | "confirmed" | "failed";
+  status: "pending" | "broadcast" | "stuck" | "confirmed" | "failed";
   txHash?: string;
+  nonce?: string;
+  broadcastAt?: string;
   failureReason?: string;
   createdAt: string;
   updatedAt: string;
@@ -40,8 +42,10 @@ export type Sweep = {
   fromAddress: string;
   toAddress: string;
   amount: string;
-  status: "pending" | "broadcast" | "confirmed" | "failed" | "skipped";
+  status: "pending" | "broadcast" | "stuck" | "confirmed" | "failed" | "skipped";
   txHash?: string;
+  nonce?: string;
+  broadcastAt?: string;
   failureReason?: string;
   createdAt: string;
   updatedAt: string;

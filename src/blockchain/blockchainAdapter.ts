@@ -11,6 +11,15 @@ export type ChainTransfer = {
   index: number;
 };
 
+export type ChainSubmission = {
+  txHash: string;
+  nonce: number;
+};
+
+export type ChainReceipt = {
+  status: "confirmed" | "reverted";
+};
+
 export interface BlockchainAdapter {
   readonly chainId: number;
   isAddress(address: string): boolean;
@@ -22,8 +31,10 @@ export interface BlockchainAdapter {
   blockHash(blockNumber: number): Promise<string>;
   tokenBalance(address: string): Promise<bigint>;
   nativeBalance(address: string): Promise<bigint>;
+  nextNonce(address: string): Promise<number>;
   transfersTo(addresses: string[], fromBlock: number, toBlock: number): Promise<ChainTransfer[]>;
-  transferFromTreasury(toAddress: string, amount: bigint): Promise<string>;
-  transferFromDeposit(user: User, toAddress: string, amount: bigint): Promise<string>;
-  waitForSuccess(txHash: string, confirmations?: number): Promise<void>;
+  transferFromTreasury(toAddress: string, amount: bigint, nonce?: number): Promise<ChainSubmission>;
+  transferFromDeposit(user: User, toAddress: string, amount: bigint, nonce?: number): Promise<ChainSubmission>;
+  waitForSuccess(txHash: string, confirmations?: number, timeoutMs?: number): Promise<void>;
+  transactionReceipt(txHash: string): Promise<ChainReceipt | null>;
 }

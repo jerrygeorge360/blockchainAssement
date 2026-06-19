@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { BlockchainAdapter } from "./blockchain/blockchainAdapter";
+import { BlockchainAdapter, ChainReceipt, ChainSubmission } from "./blockchain/blockchainAdapter";
 import { AppConfig } from "./config";
 import { SweepStrategy, ThresholdSweepStrategy } from "./domain/sweepStrategy";
-import { TransactionStateMachine, TransactionStatus } from "./domain/transactionStateMachine";
+import { TransactionStateMachine } from "./domain/transactionStateMachine";
 import { MoneyMovementRepository } from "./store/moneyMovementRepository";
 import { Balance, Payout, Sweep, User } from "./types";
 
@@ -111,18 +111,28 @@ export class MoneyMovementService {
       });
     });
 
-    let payoutState: TransactionStatus = "pending";
+    let submission: ChainSubmission | undefined;
     try {
-      this.stateMachine.assertTransition(payoutState, "broadcast");
-      payoutState = "broadcast";
       // Serialize the broadcast so concurrent treasury transfers do not collide on
-      // the same nonce. Confirmation waits are allowed to overlap.
-      const txHash = await this.treasurySend(() => this.chain.transferFromTreasury(payout.toAddress, amount));
-      await this.chain.waitForSuccess(txHash, 1);
-      this.stateMachine.assertTransition(payoutState, "confirmed");
-      return this.store.markPayoutConfirmed(payout.id, txHash);
+      // the same nonce. Retries reuse the reserved nonce, while confirmation waits overlap.
+      submission = await this.treasurySend(async () => {
+        const nonce = await this.chain.nextNonce(this.chain.treasuryAccount().address);
+        return this.withSendRetries(() => this.chain.transferFromTreasury(payout.toAddress, amount, nonce));
+      });
+      this.stateMachine.assertTransition("pending", "broadcast");
+      await this.store.markPayoutBroadcast(payout.id, submission.txHash, submission.nonce);
+      return this.waitForPayout(payout.id, submission.txHash);
     } catch (error) {
-      this.stateMachine.assertTransition(payoutState, "failed");
+      // Once a hash exists, an unknown confirmation result must keep the hold in place.
+      // Refunding at this point could let the user spend funds after the chain transfer lands.
+      if (submission) {
+        const existing = await this.store.findPayout(payout.id);
+        if (!existing?.txHash) {
+          return this.store.markPayoutBroadcast(payout.id, submission.txHash, submission.nonce);
+        }
+        return existing;
+      }
+      this.stateMachine.assertTransition("pending", "failed");
       return this.store.markPayoutFailed(payout.id, error instanceof Error ? error.message : "UNKNOWN_ERROR");
     }
   }
@@ -148,17 +158,25 @@ export class MoneyMovementService {
       }
 
       const sweep = await this.recordSweep(user, tokenBalance, "pending");
-      let sweepState: TransactionStatus = "pending";
+      let submission: ChainSubmission | undefined;
       try {
-        this.stateMachine.assertTransition(sweepState, "broadcast");
-        sweepState = "broadcast";
-        const txHash = await this.chain.transferFromDeposit(user, this.config.TREASURY_ADDRESS, tokenBalance);
-        await this.chain.waitForSuccess(txHash, 1);
-        this.stateMachine.assertTransition(sweepState, "confirmed");
-        results.push(await this.store.markSweepConfirmed(sweep.id, txHash));
+        const nonce = await this.chain.nextNonce(user.depositAddress);
+        submission = await this.withSendRetries(
+          () => this.chain.transferFromDeposit(user, this.config.TREASURY_ADDRESS, tokenBalance, nonce)
+        );
+        this.stateMachine.assertTransition("pending", "broadcast");
+        await this.store.markSweepBroadcast(sweep.id, submission.txHash, submission.nonce);
+        results.push(await this.waitForSweep(sweep.id, submission.txHash));
       } catch (error) {
-        this.stateMachine.assertTransition(sweepState, "failed");
-        results.push(await this.store.markSweepFailed(sweep.id, error instanceof Error ? error.message : "UNKNOWN_ERROR"));
+        if (submission) {
+          const existing = (await this.store.unsettledSweeps()).find((item) => item.id === sweep.id);
+          results.push(existing?.txHash
+            ? existing
+            : await this.store.markSweepBroadcast(sweep.id, submission.txHash, submission.nonce));
+        } else {
+          this.stateMachine.assertTransition("pending", "failed");
+          results.push(await this.store.markSweepFailed(sweep.id, error instanceof Error ? error.message : "UNKNOWN_ERROR"));
+        }
       }
     }
 
@@ -171,6 +189,72 @@ export class MoneyMovementService {
       throw new Error("PAYOUT_NOT_FOUND");
     }
     return payout;
+  }
+
+  async reconcileTransactions(): Promise<{
+    checked: number;
+    confirmed: number;
+    failed: number;
+    stuck: number;
+  }> {
+    const payouts = await this.store.unsettledPayouts();
+    const sweeps = await this.store.unsettledSweeps();
+    const result = { checked: payouts.length + sweeps.length, confirmed: 0, failed: 0, stuck: 0 };
+    const now = Date.now();
+
+    for (const payout of payouts) {
+      if (!payout.txHash) {
+        if (now - Date.parse(payout.createdAt) >= this.config.TX_STUCK_AFTER_MS) {
+          await this.store.markPayoutFailed(payout.id, "BROADCAST_NOT_RECORDED");
+          result.failed += 1;
+        }
+        continue;
+      }
+      let receipt: ChainReceipt | null;
+      try {
+        receipt = await this.chain.transactionReceipt(payout.txHash);
+      } catch {
+        continue;
+      }
+      if (receipt?.status === "confirmed") {
+        await this.store.markPayoutConfirmed(payout.id, payout.txHash);
+        result.confirmed += 1;
+      } else if (receipt?.status === "reverted") {
+        await this.store.markPayoutFailed(payout.id, "CHAIN_TX_REVERTED");
+        result.failed += 1;
+      } else if (this.isStuck(payout.broadcastAt, payout.updatedAt) && payout.status !== "stuck") {
+        await this.store.markPayoutStuck(payout.id, "TRANSACTION_STUCK");
+        result.stuck += 1;
+      }
+    }
+
+    for (const sweep of sweeps) {
+      if (!sweep.txHash) {
+        if (now - Date.parse(sweep.createdAt) >= this.config.TX_STUCK_AFTER_MS) {
+          await this.store.markSweepFailed(sweep.id, "BROADCAST_NOT_RECORDED");
+          result.failed += 1;
+        }
+        continue;
+      }
+      let receipt: ChainReceipt | null;
+      try {
+        receipt = await this.chain.transactionReceipt(sweep.txHash);
+      } catch {
+        continue;
+      }
+      if (receipt?.status === "confirmed") {
+        await this.store.markSweepConfirmed(sweep.id, sweep.txHash);
+        result.confirmed += 1;
+      } else if (receipt?.status === "reverted") {
+        await this.store.markSweepFailed(sweep.id, "CHAIN_TX_REVERTED");
+        result.failed += 1;
+      } else if (this.isStuck(sweep.broadcastAt, sweep.updatedAt) && sweep.status !== "stuck") {
+        await this.store.markSweepStuck(sweep.id, "TRANSACTION_STUCK");
+        result.stuck += 1;
+      }
+    }
+
+    return result;
   }
 
   async getTreasuryLiquidity(): Promise<{
@@ -255,5 +339,58 @@ export class MoneyMovementService {
     const run = this.treasuryQueue.then(work, work);
     this.treasuryQueue = run.then(() => undefined, () => undefined);
     return run;
+  }
+
+  private async waitForPayout(id: string, txHash: string): Promise<Payout> {
+    try {
+      await this.chain.waitForSuccess(txHash, 1, this.config.TX_CONFIRMATION_TIMEOUT_MS);
+      this.stateMachine.assertTransition("broadcast", "confirmed");
+      return this.store.markPayoutConfirmed(id, txHash);
+    } catch {
+      const receipt = await this.chain.transactionReceipt(txHash).catch(() => null);
+      if (receipt?.status === "confirmed") {
+        return this.store.markPayoutConfirmed(id, txHash);
+      }
+      if (receipt?.status === "reverted") {
+        return this.store.markPayoutFailed(id, "CHAIN_TX_REVERTED");
+      }
+      return (await this.store.findPayout(id))!;
+    }
+  }
+
+  private async waitForSweep(id: string, txHash: string): Promise<Sweep> {
+    try {
+      await this.chain.waitForSuccess(txHash, 1, this.config.TX_CONFIRMATION_TIMEOUT_MS);
+      this.stateMachine.assertTransition("broadcast", "confirmed");
+      return this.store.markSweepConfirmed(id, txHash);
+    } catch {
+      const receipt = await this.chain.transactionReceipt(txHash).catch(() => null);
+      if (receipt?.status === "confirmed") {
+        return this.store.markSweepConfirmed(id, txHash);
+      }
+      if (receipt?.status === "reverted") {
+        return this.store.markSweepFailed(id, "CHAIN_TX_REVERTED");
+      }
+      return (await this.store.unsettledSweeps()).find((item) => item.id === id)!;
+    }
+  }
+
+  private async withSendRetries<T>(work: () => Promise<T>): Promise<T> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= this.config.CHAIN_SEND_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        return await work();
+      } catch (error) {
+        lastError = error;
+        if (attempt < this.config.CHAIN_SEND_MAX_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(2_000, 250 * 2 ** (attempt - 1))));
+        }
+      }
+    }
+    throw lastError;
+  }
+
+  private isStuck(broadcastAt: string | undefined, updatedAt: string): boolean {
+    return Date.now() - Date.parse(broadcastAt ?? updatedAt) >= this.config.TX_STUCK_AFTER_MS;
   }
 }

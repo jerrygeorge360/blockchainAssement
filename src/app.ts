@@ -91,6 +91,17 @@ export function createApp(
     res.status(202).json(await worker.enqueue("reorg_check", { depth: body.depth }));
   }));
 
+  app.post("/sync/transactions", asyncHandler(async (_req, res) => {
+    res.json(await service.reconcileTransactions());
+  }));
+
+  app.post("/sync/transactions/async", asyncHandler(async (_req, res) => {
+    if (!worker) {
+      throw new Error("WORKER_QUEUE_DISABLED");
+    }
+    res.status(202).json(await worker.enqueue("reconcile_transactions"));
+  }));
+
   app.post("/payouts", asyncHandler(async (req, res) => {
     const body = payoutSchema.parse(req.body);
     res.status(201).json(await service.createPayout(body.userId, body.toAddress, body.amount));

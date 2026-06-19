@@ -25,6 +25,8 @@ type DbPayout = {
   amount: string;
   status: string;
   txHash: string | null;
+  nonce: string | null;
+  broadcastAt: Date | null;
   failureReason: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -38,6 +40,8 @@ type DbSweep = {
   amount: string;
   status: string;
   txHash: string | null;
+  nonce: string | null;
+  broadcastAt: Date | null;
   failureReason: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -251,6 +255,28 @@ export class PrismaStore implements MoneyMovementRepository {
     return toPayout(payout);
   }
 
+  async markPayoutBroadcast(id: string, txHash: string, nonce: number): Promise<Payout> {
+    const payout = await this.prisma.payout.update({
+      where: { id },
+      data: {
+        status: "broadcast",
+        txHash,
+        nonce: nonce.toString(),
+        broadcastAt: new Date(),
+        failureReason: null
+      }
+    });
+    return toPayout(payout);
+  }
+
+  async markPayoutStuck(id: string, reason: string): Promise<Payout> {
+    const payout = await this.prisma.payout.update({
+      where: { id },
+      data: { status: "stuck", failureReason: reason }
+    });
+    return toPayout(payout);
+  }
+
   async rollbackDepositObservation(ledgerId: string, reason: string): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const observation = await tx.depositObservation.findUnique({ where: { ledgerId } });
@@ -312,6 +338,9 @@ export class PrismaStore implements MoneyMovementRepository {
   async markPayoutConfirmed(id: string, txHash: string): Promise<Payout> {
     const payout = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.payout.findUniqueOrThrow({ where: { id } });
+      if (existing.status === "confirmed" || existing.status === "failed") {
+        return existing;
+      }
       const balance = await tx.balance.findUniqueOrThrow({ where: { userId: existing.userId } });
       await tx.balance.update({
         where: { userId: existing.userId },
@@ -333,7 +362,8 @@ export class PrismaStore implements MoneyMovementRepository {
         where: { id },
         data: {
           status: "confirmed",
-          txHash
+          txHash,
+          failureReason: null
         }
       });
     });
@@ -343,6 +373,9 @@ export class PrismaStore implements MoneyMovementRepository {
   async markPayoutFailed(id: string, reason: string): Promise<Payout> {
     const payout = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.payout.findUniqueOrThrow({ where: { id } });
+      if (existing.status === "failed" || existing.status === "confirmed") {
+        return existing;
+      }
       const balance = await tx.balance.findUniqueOrThrow({ where: { userId: existing.userId } });
       await tx.balance.update({
         where: { userId: existing.userId },
@@ -376,9 +409,17 @@ export class PrismaStore implements MoneyMovementRepository {
     return payout ? toPayout(payout) : null;
   }
 
+  async unsettledPayouts(): Promise<Payout[]> {
+    const payouts = await this.prisma.payout.findMany({
+      where: { status: { in: ["pending", "broadcast", "stuck"] } },
+      orderBy: { createdAt: "asc" }
+    });
+    return payouts.map(toPayout);
+  }
+
   async sumInFlightPayouts(): Promise<bigint> {
     const inFlight = await this.prisma.payout.findMany({
-      where: { status: { in: ["pending", "broadcast"] } },
+      where: { status: { in: ["pending", "broadcast", "stuck"] } },
       select: { amount: true }
     });
     return inFlight.reduce((sum, payout) => sum + BigInt(payout.amount), 0n);
@@ -407,9 +448,34 @@ export class PrismaStore implements MoneyMovementRepository {
     return toSweep(sweep);
   }
 
+  async markSweepBroadcast(id: string, txHash: string, nonce: number): Promise<Sweep> {
+    const sweep = await this.prisma.sweep.update({
+      where: { id },
+      data: {
+        status: "broadcast",
+        txHash,
+        nonce: nonce.toString(),
+        broadcastAt: new Date(),
+        failureReason: null
+      }
+    });
+    return toSweep(sweep);
+  }
+
+  async markSweepStuck(id: string, reason: string): Promise<Sweep> {
+    const sweep = await this.prisma.sweep.update({
+      where: { id },
+      data: { status: "stuck", failureReason: reason }
+    });
+    return toSweep(sweep);
+  }
+
   async markSweepConfirmed(id: string, txHash: string): Promise<Sweep> {
     const sweep = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.sweep.findUniqueOrThrow({ where: { id } });
+      if (existing.status === "confirmed" || existing.status === "failed") {
+        return existing;
+      }
       await tx.ledgerEntry.create({
         data: {
           id: `sweep:${id}`,
@@ -424,7 +490,8 @@ export class PrismaStore implements MoneyMovementRepository {
         where: { id },
         data: {
           status: "confirmed",
-          txHash
+          txHash,
+          failureReason: null
         }
       });
     });
@@ -432,14 +499,23 @@ export class PrismaStore implements MoneyMovementRepository {
   }
 
   async markSweepFailed(id: string, reason: string): Promise<Sweep> {
+    const existing = await this.prisma.sweep.findUniqueOrThrow({ where: { id } });
+    if (existing.status === "confirmed" || existing.status === "failed") {
+      return toSweep(existing);
+    }
     const sweep = await this.prisma.sweep.update({
       where: { id },
-      data: {
-        status: "failed",
-        failureReason: reason
-      }
+      data: { status: "failed", failureReason: reason }
     });
     return toSweep(sweep);
+  }
+
+  async unsettledSweeps(): Promise<Sweep[]> {
+    const sweeps = await this.prisma.sweep.findMany({
+      where: { status: { in: ["pending", "broadcast", "stuck"] } },
+      orderBy: { createdAt: "asc" }
+    });
+    return sweeps.map(toSweep);
   }
 
   async reset(): Promise<void> {
@@ -605,6 +681,8 @@ function toPayout(payout: DbPayout): Payout {
     amount: payout.amount,
     status: payout.status as Payout["status"],
     txHash: payout.txHash ?? undefined,
+    nonce: payout.nonce ?? undefined,
+    broadcastAt: payout.broadcastAt?.toISOString(),
     failureReason: payout.failureReason ?? undefined,
     createdAt: payout.createdAt.toISOString(),
     updatedAt: payout.updatedAt.toISOString()
@@ -620,6 +698,8 @@ function toSweep(sweep: DbSweep): Sweep {
     amount: sweep.amount,
     status: sweep.status as Sweep["status"],
     txHash: sweep.txHash ?? undefined,
+    nonce: sweep.nonce ?? undefined,
+    broadcastAt: sweep.broadcastAt?.toISOString(),
     failureReason: sweep.failureReason ?? undefined,
     createdAt: sweep.createdAt.toISOString(),
     updatedAt: sweep.updatedAt.toISOString()

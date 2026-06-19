@@ -20,6 +20,9 @@ const schema = z.object({
   TREASURY_MIN_TOKEN_UNITS: z.coerce.bigint().default(10_000_000n),
   WORKER_ENABLED: z.coerce.boolean().default(true),
   WORKER_POLL_MS: z.coerce.number().int().positive().default(2_000),
+  CHAIN_SEND_MAX_ATTEMPTS: z.coerce.number().int().positive().max(10).default(3),
+  TX_CONFIRMATION_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  TX_STUCK_AFTER_MS: z.coerce.number().int().positive().default(300_000),
   REORG_CHECK_DEPTH: z.coerce.number().int().positive().default(12)
 });
 

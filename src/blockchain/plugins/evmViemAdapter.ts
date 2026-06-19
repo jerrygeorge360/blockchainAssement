@@ -3,7 +3,7 @@ import { AppConfig } from "../../config";
 import { TokenClient } from "../../chain/token";
 import { User } from "../../types";
 import { SigningAccount, deriveDepositAccount, treasuryAccount } from "../../wallets";
-import { BlockchainAdapter, ChainTransfer } from "../blockchainAdapter";
+import { BlockchainAdapter, ChainReceipt, ChainSubmission, ChainTransfer } from "../blockchainAdapter";
 
 export class EvmViemAdapter implements BlockchainAdapter {
   readonly chainId: number;
@@ -56,19 +56,27 @@ export class EvmViemAdapter implements BlockchainAdapter {
     return this.token.nativeBalance(address);
   }
 
+  nextNonce(address: string): Promise<number> {
+    return this.token.nextNonce(address);
+  }
+
   transfersTo(addresses: string[], fromBlock: number, toBlock: number): Promise<ChainTransfer[]> {
     return this.token.getTransfersTo(addresses, fromBlock, toBlock);
   }
 
-  transferFromTreasury(toAddress: string, amount: bigint): Promise<string> {
-    return this.token.transfer(this.treasury, toAddress, amount);
+  transferFromTreasury(toAddress: string, amount: bigint, nonce?: number): Promise<ChainSubmission> {
+    return this.token.transfer(this.treasury, toAddress, amount, nonce);
   }
 
-  transferFromDeposit(user: User, toAddress: string, amount: bigint): Promise<string> {
-    return this.token.transfer(this.depositAccount(user), toAddress, amount);
+  transferFromDeposit(user: User, toAddress: string, amount: bigint, nonce?: number): Promise<ChainSubmission> {
+    return this.token.transfer(this.depositAccount(user), toAddress, amount, nonce);
   }
 
-  waitForSuccess(txHash: string, confirmations = 1): Promise<void> {
-    return this.token.waitForSuccess(txHash, confirmations);
+  waitForSuccess(txHash: string, confirmations = 1, timeoutMs?: number): Promise<void> {
+    return this.token.waitForSuccess(txHash, confirmations, timeoutMs);
+  }
+
+  transactionReceipt(txHash: string): Promise<ChainReceipt | null> {
+    return this.token.transactionReceipt(txHash);
   }
 }

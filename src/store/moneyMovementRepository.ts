@@ -31,9 +31,12 @@ export interface MoneyMovementRepository {
     toAddress: string;
     amount: bigint;
   }): Promise<Payout>;
+  markPayoutBroadcast(id: string, txHash: string, nonce: number): Promise<Payout>;
+  markPayoutStuck(id: string, reason: string): Promise<Payout>;
   markPayoutConfirmed(id: string, txHash: string): Promise<Payout>;
   markPayoutFailed(id: string, reason: string): Promise<Payout>;
   findPayout(id: string): Promise<Payout | null>;
+  unsettledPayouts(): Promise<Payout[]>;
   sumInFlightPayouts(): Promise<bigint>;
   createSweep(params: {
     id: string;
@@ -44,8 +47,11 @@ export interface MoneyMovementRepository {
     status: Sweep["status"];
     failureReason?: string;
   }): Promise<Sweep>;
+  markSweepBroadcast(id: string, txHash: string, nonce: number): Promise<Sweep>;
+  markSweepStuck(id: string, reason: string): Promise<Sweep>;
   markSweepConfirmed(id: string, txHash: string): Promise<Sweep>;
   markSweepFailed(id: string, reason: string): Promise<Sweep>;
+  unsettledSweeps(): Promise<Sweep[]>;
   reset(): Promise<void>;
   createContractDeployment(params: {
     id: string;

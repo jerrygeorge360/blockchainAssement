@@ -1,8 +1,9 @@
-export type TransactionStatus = "pending" | "broadcast" | "confirmed" | "failed" | "skipped";
+export type TransactionStatus = "pending" | "broadcast" | "stuck" | "confirmed" | "failed" | "skipped";
 
 const transitions: Record<TransactionStatus, TransactionStatus[]> = {
   pending: ["broadcast", "confirmed", "failed", "skipped"],
-  broadcast: ["confirmed", "failed"],
+  broadcast: ["stuck", "confirmed", "failed"],
+  stuck: ["confirmed", "failed"],
   confirmed: [],
   failed: [],
   skipped: []

@@ -64,6 +64,11 @@ export class WorkerQueue {
 
     this.running = true;
     try {
+      try {
+        await this.service.reconcileTransactions();
+      } catch (error) {
+        this.logger.warn({ error }, "transaction reconciliation failed");
+      }
       let job = await this.store.claimNextJob();
       while (job) {
         await this.process(job);
@@ -97,6 +102,8 @@ export class WorkerQueue {
         return this.service.sweep(payload.userId);
       case "reorg_check":
         return this.service.checkReorgs(payload.depth);
+      case "reconcile_transactions":
+        return this.service.reconcileTransactions();
       default:
         throw new Error(`UNKNOWN_JOB_TYPE:${type}`);
     }

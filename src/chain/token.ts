@@ -10,6 +10,7 @@ import {
   parseAbiItem
 } from "viem";
 import { SigningAccount } from "../wallets";
+import { ChainReceipt, ChainSubmission } from "../blockchain/blockchainAdapter";
 
 export const erc20Abi = parseAbi([
   "event Transfer(address indexed from, address indexed to, uint256 value)",
@@ -59,6 +60,13 @@ export class TokenClient {
     });
   }
 
+  nextNonce(address: string): Promise<number> {
+    return this.publicClient.getTransactionCount({
+      address: getAddress(address),
+      blockTag: "pending"
+    });
+  }
+
   async balanceOf(address: string): Promise<bigint> {
     return this.publicClient.readContract({
       address: this.tokenAddress,
@@ -68,24 +76,42 @@ export class TokenClient {
     });
   }
 
-  async transfer(account: SigningAccount, to: string, amount: bigint): Promise<string> {
-    return this.walletClient.writeContract({
+  async transfer(account: SigningAccount, to: string, amount: bigint, requestedNonce?: number): Promise<ChainSubmission> {
+    const nonce = requestedNonce ?? await this.nextNonce(account.address);
+    const txHash = await this.walletClient.writeContract({
       account,
       chain: this.chain,
       address: this.tokenAddress,
       abi: erc20Abi,
       functionName: "transfer",
-      args: [getAddress(to), amount]
+      args: [getAddress(to), amount],
+      nonce
     });
+    return { txHash, nonce };
   }
 
-  async waitForSuccess(txHash: string, confirmations = 1): Promise<void> {
+  async waitForSuccess(txHash: string, confirmations = 1, timeoutMs?: number): Promise<void> {
     const receipt = await this.publicClient.waitForTransactionReceipt({
       hash: txHash as `0x${string}`,
-      confirmations
+      confirmations,
+      timeout: timeoutMs
     });
     if (receipt.status !== "success") {
       throw new Error("CHAIN_TX_REVERTED");
+    }
+  }
+
+  async transactionReceipt(txHash: string): Promise<ChainReceipt | null> {
+    try {
+      const receipt = await this.publicClient.getTransactionReceipt({
+        hash: txHash as `0x${string}`
+      });
+      return { status: receipt.status === "success" ? "confirmed" : "reverted" };
+    } catch (error) {
+      if (error instanceof Error && error.name === "TransactionReceiptNotFoundError") {
+        return null;
+      }
+      throw error;
     }
   }
 
