@@ -26,74 +26,68 @@ not calculate a user's available balance directly from their wallet balance.
 
 ## Architecture
 
-The service is layered, with two interface boundaries (ports and adapters) so the business
-logic never depends directly on the database or the blockchain.
+The code is layered. HTTP handling, the business logic, the database and the blockchain are
+kept apart, and the business logic talks to the database and the chain through interfaces
+rather than calling them directly.
 
 ```text
-HTTP layer (Express)            routing, API-key auth, rate limit, request validation
-        │
-MoneyMovementService            all business rules: deposit, payout, sweep, reorg, reconcile
-        ├── MoneyMovementRepository (port)  ──►  PrismaStore (PostgreSQL)
-        └── BlockchainAdapter       (port)  ──►  EvmViemAdapter ──► TokenClient ──► viem
-        │
-WorkerQueue                     drains persisted jobs and calls the same service methods
+HTTP request
+  -> Express route (auth, rate limit, validation)
+  -> MoneyMovementService (deposit, payout, sweep, reorg, reconcile)
+  -> MoneyMovementRepository  -> PrismaStore -> PostgreSQL
+  -> BlockchainAdapter        -> EvmViemAdapter -> TokenClient -> viem -> Sepolia
 ```
 
-The decisions behind this:
+The background worker drains persisted jobs and calls the same service methods.
 
-- **Internal ledger is the source of truth.** A user's spendable funds come from the
-  `Balance` table (`available` / `pending`), never from a live chain balance read. On-chain
-  state is an *input* (deposits we observe) and *inventory* (treasury/deposit wallets we
-  operate). This is what makes confirmations, holds, and reorg rollbacks possible.
-- **Ports and adapters.** [MoneyMovementService](src/moneyMovementService.ts) depends only on
-  the [MoneyMovementRepository](src/store/moneyMovementRepository.ts) and
-  [BlockchainAdapter](src/blockchain/blockchainAdapter.ts) interfaces. Prisma and viem live
-  behind them ([PrismaStore](src/store/prismaStore.ts),
-  [EvmViemAdapter](src/blockchain/plugins/evmViemAdapter.ts)). The chain or database can be
-  swapped without touching business logic, and the tests inject a controllable stub chain
-  instead of mocking viem.
-- **Strategy for sweeps.** Sweep policy is isolated in
-  [SweepStrategy](src/domain/sweepStrategy.ts) (threshold based: skip dust, fail on missing
-  gas, otherwise sweep), so the rule can change without touching the flow.
-- **State machine for transaction lifecycle.**
-  [TransactionStateMachine](src/domain/transactionStateMachine.ts) validates the allowed
-  transitions (`pending → broadcast → confirmed | failed | stuck`), so an illegal state
-  change throws instead of corrupting a record.
-- **Job/worker pattern.** Long-running blockchain work can be enqueued as persisted `Job`
-  rows and drained by [WorkerQueue](src/workerQueue.ts) with retries and backoff.
+The database balance is the source of truth for what a user can spend. I do not read a user's
+spendable balance from the chain. On-chain state is two things to me: deposits I observe and
+credit, and treasury or deposit wallet inventory I move. Keeping the balance internal is what
+lets me apply confirmation rules, hold funds while a payout is in flight, and roll a credit
+back after a reorg.
 
-### Handling the "no shared transaction" problem (saga)
+I put the database behind `MoneyMovementRepository` and the chain behind `BlockchainAdapter`,
+and the service depends only on those interfaces. Prisma lives in `PrismaStore` and viem
+lives in `EvmViemAdapter`. This keeps ORM and chain details out of the business logic, lets
+either side be replaced, and lets the tests run the service against a controlled fake chain
+instead of mocking viem.
 
-A database write and a blockchain broadcast cannot be one ACID transaction. Payouts and
-sweeps are therefore modelled as a **saga**: persist the intent first (move funds to a hold),
-broadcast with a reserved nonce, then settle on confirmation. Anything left in an unknown
-state is resolved by a separate **reconciliation** pass (`/sync/transactions`) that reads the
-receipt and either confirms, fails-and-refunds, or marks the transaction stuck. A balance is
-never debited without either an external transfer or a refund.
+The smaller pieces follow the same idea. Sweep policy sits in `SweepStrategy`, so the rule
+(skip small balances, fail when there is no gas, otherwise sweep) can change on its own. The
+payout and sweep lifecycle is guarded by `TransactionStateMachine`, which only lets a record
+move from `pending` to `broadcast`, `confirmed`, `failed` or `stuck`, so a wrong transition
+throws instead of leaving a bad record. Long running work can be queued as `Job` rows and run
+later by the worker with retries.
 
-### Concurrency model
+### Saga and reconciliation
 
-Two in-process serialization queues protect against races within a single instance:
+A database write and a blockchain broadcast cannot happen in one transaction, so I treat a
+payout or sweep as a saga. The intent is written first by holding the funds, then the
+transaction is broadcast with a reserved nonce, then the record is settled when the receipt
+confirms. If the result is still unknown at that point, a separate reconciliation pass
+(`/sync/transactions`) reads the receipt later and either confirms it, fails it and refunds
+the hold, or marks it stuck. A balance is never reduced without either an external transfer or
+a refund.
 
-- Balance-mutating operations (user creation, deposit sync, payout holds) run through one
-  queue so credits and holds cannot interleave.
-- Treasury broadcasts run through a second queue so two concurrent payouts cannot grab the
-  same nonce; the slower confirmation waits still overlap.
+### Concurrency
 
-Liquidity is also checked net of in-flight (held but unconfirmed) payouts, so concurrent
-payouts cannot each pass the same check and jointly overdraw the treasury.
+Within a single instance I serialise two things in memory. Balance changes (user creation,
+deposit sync, payout holds) run on one queue so credits and holds do not interleave. Treasury
+sends run on a separate queue so two payouts cannot pick the same nonce, while the slower
+confirmation waits still overlap. Treasury liquidity is also checked after subtracting held
+but unconfirmed payouts, so two payouts cannot both pass the same check and overdraw the
+treasury.
 
-### Data model
+### Data
 
-`User`, `Balance`, `LedgerEntry`, `DepositObservation`, `Payout`, `Sweep`, `ChainCursor`,
-and `Job`. Every balance change is written in the same database transaction as a
-`LedgerEntry`, so the balance is the current value and the ledger is the auditable history.
-Deposit credits are idempotent (keyed by transaction hash + log index) and deposit
-observations record block hashes so reorgs can be detected and rolled back. The deeper
-rationale, including how this compares to a full double-entry ledger, is in
-[docs/LEDGER_DESIGN.md](docs/LEDGER_DESIGN.md).
+The main tables are `User`, `Balance`, `LedgerEntry`, `DepositObservation`, `Payout`,
+`Sweep`, `ChainCursor` and `Job`. Every balance change is written in the same transaction as
+a ledger entry, so the balance holds the current value and the ledger holds the history.
+Deposits are credited once, keyed by transaction hash and log index, and each deposit records
+its block hash so a reorg can be detected and reversed. There is a longer note on the ledger,
+including how it compares to full double-entry, in [docs/LEDGER_DESIGN.md](docs/LEDGER_DESIGN.md).
 
-A file-by-file module map is in [Project structure](#project-structure) below.
+The file-by-file layout is in [Project structure](#project-structure) below.
 
 ## How the money flows work
 
