@@ -13,7 +13,8 @@
     "start": "tsx src/index.ts",
     "test": "DATABASE_URL=file:./test.db hardhat test",
     "compile": "hardhat compile",
-    "deploy:local": "hardhat ignition deploy ignition/modules/MockUSDC.ts --network localhost"
+    "deploy:local": "hardhat ignition deploy ignition/modules/MockUSDC.ts --network localhost",
+    "mint": "tsx scripts/mint.ts"
   },
   "keywords": [
     "hardhat",

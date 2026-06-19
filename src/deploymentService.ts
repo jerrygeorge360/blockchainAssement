@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { Abi, Address, Chain, PublicClient, WalletClient, formatEther, getAddress } from "viem";
+import { Abi, Address, Chain, PublicClient, WalletClient, formatEther, getAddress, parseUnits } from "viem";
 import { AppConfig } from "./config";
 import { erc20Abi } from "./chain/token";
 import { PrismaStore } from "./store/prismaStore";
@@ -60,11 +60,44 @@ export class DeploymentService {
     return this.store.listContractDeployments();
   }
 
+  async mintMockUSDC(to: string, amount: string, address?: string) {
+    const contractAddress = await this.resolveContractAddress(address);
+    const recipient = getAddress(to);
+    const amountUnits = parseUnits(amount, this.config.TOKEN_DECIMALS);
+    if (amountUnits <= 0n) {
+      throw new Error("INVALID_AMOUNT");
+    }
+
+    const txHash = await this.walletClient.writeContract({
+      account: this.deployer,
+      chain: this.chain,
+      address: contractAddress,
+      abi: erc20Abi,
+      functionName: "mint",
+      args: [recipient, amountUnits]
+    });
+    const receipt = await this.publicClient.waitForTransactionReceipt({
+      hash: txHash,
+      confirmations: 1
+    });
+    if (receipt.status !== "success") {
+      throw new Error("CHAIN_TX_REVERTED");
+    }
+
+    return {
+      chainId: this.chain.id,
+      contractAddress,
+      to: recipient,
+      amount,
+      amountUnits: amountUnits.toString(),
+      txHash,
+      blockNumber: receipt.blockNumber.toString(),
+      status: "confirmed" as const
+    };
+  }
+
   async monitor(address?: string) {
-    const latest = address
-      ? undefined
-      : await this.store.latestContractDeployment("MockUSDC", this.chain.id);
-    const contractAddress = getAddress(address ?? latest?.address ?? this.config.TOKEN_ADDRESS);
+    const contractAddress = await this.resolveContractAddress(address);
     const [blockNumber, nativeBalance, tokenName, tokenSymbol, totalSupply] = await Promise.all([
       this.publicClient.getBlockNumber(),
       this.publicClient.getBalance({ address: contractAddress }),
@@ -76,6 +109,8 @@ export class DeploymentService {
     return {
       chainId: this.chain.id,
       latestBlock: blockNumber.toString(),
+      treasuryAddress: this.config.TREASURY_ADDRESS,
+      tokenDecimals: this.config.TOKEN_DECIMALS,
       contract: {
         address: contractAddress,
         name: tokenName,
@@ -84,6 +119,13 @@ export class DeploymentService {
         totalSupply: totalSupply?.toString() ?? null
       }
     };
+  }
+
+  private async resolveContractAddress(address?: string): Promise<Address> {
+    const latest = address
+      ? undefined
+      : await this.store.latestContractDeployment("MockUSDC", this.chain.id);
+    return getAddress(address ?? latest?.address ?? this.config.TOKEN_ADDRESS);
   }
 
   private loadArtifact(contractName: string): ContractArtifact {

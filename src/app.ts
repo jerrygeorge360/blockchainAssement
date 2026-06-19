@@ -29,6 +29,12 @@ const monitorSchema = z.object({
   address: z.string().optional()
 });
 
+const mintSchema = z.object({
+  address: z.string().optional(),
+  to: z.string().min(42),
+  amount: z.string().regex(/^\d+(\.\d+)?$/)
+});
+
 export function createApp(
   service: MoneyMovementService,
   deployments?: DeploymentService,
@@ -148,6 +154,14 @@ export function createApp(
       throw new Error("DEPLOYMENT_SERVICE_DISABLED");
     }
     res.status(201).json(await deployments.deployMockUSDC());
+  }));
+
+  app.post("/admin/contracts/mock-usdc/mint", asyncHandler(async (req, res) => {
+    if (!deployments) {
+      throw new Error("DEPLOYMENT_SERVICE_DISABLED");
+    }
+    const body = mintSchema.parse(req.body);
+    res.status(201).json(await deployments.mintMockUSDC(body.to, body.amount, body.address));
   }));
 
   app.get("/admin/contracts/deployments", asyncHandler(async (_req, res) => {

@@ -17,6 +17,7 @@ export const erc20Abi = parseAbi([
   "function symbol() view returns (string)",
   "function totalSupply() view returns (uint256)",
   "function balanceOf(address account) view returns (uint256)",
+  "function mint(address to, uint256 value)",
   "function transfer(address to, uint256 value) returns (bool)"
 ]);
 
