@@ -1,7 +1,7 @@
 # LedgerFlow
 
 This is my implementation of the Nextrade backend assessment. It is a small custodial
-crypto backend for handling deposits, payouts and sweeps on one EVM network.
+crypto backend for handling deposits, payouts and sweeps on Sepolia.
 
 I used TypeScript, Express, Prisma, viem and Hardhat. The token used in the project is a
 mock USDC contract with 6 decimals.
@@ -92,7 +92,20 @@ test the service with a controlled chain implementation.
 
 ## Local setup
 
-Install the dependencies and prepare the database and contract artifacts:
+The application runs locally but connects to Sepolia. You do not need to start a local
+Hardhat node or deploy another token contract just to review it.
+
+The public testnet details are:
+
+| Item | Value |
+| --- | --- |
+| Network | Ethereum Sepolia |
+| Chain ID | `11155111` |
+| MockUSDC | `0x21a2d4637eEd54F490701bE3d42Fcd041f13C588` |
+| Decimals | `6` |
+| Explorer | [View MockUSDC on Sepolia Etherscan](https://sepolia.etherscan.io/address/0x21a2d4637eEd54F490701bE3d42Fcd041f13C588) |
+
+First install the dependencies and create the local SQLite database:
 
 ```bash
 npm install
@@ -101,19 +114,28 @@ npm run db:push
 npm run compile
 ```
 
-Start a local Hardhat chain in the first terminal:
+Before starting the API, edit `.env` and provide:
 
-```bash
-npx hardhat node
+- your own Sepolia RPC URL from Alchemy, Infura or another provider
+- a new disposable test mnemonic
+- a treasury address controlled by the configured signer
+- optional API and admin API keys
+
+The RPC URL used for the hosted demo is not committed because it contains a private provider
+key. A reviewer should replace `YOUR_API_KEY` in this value:
+
+```env
+RPC_URL=https://eth-sepolia.g.alchemy.com/v2/YOUR_API_KEY
+CHAIN_ID=11155111
+TOKEN_ADDRESS=0x21a2d4637eEd54F490701bE3d42Fcd041f13C588
 ```
 
-Deploy MockUSDC in a second terminal:
+For the full payout flow, `TREASURY_ADDRESS` must belong to the wallet used by the backend.
+The easiest setup is to use a disposable Sepolia wallet, set its address as
+`TREASURY_ADDRESS`, and set its private key as `TREASURY_PRIVATE_KEY`. The mnemonic is still
+used to derive user deposit wallets. Do not use a wallet or mnemonic that holds real funds.
 
-```bash
-npm run deploy:local
-```
-
-Copy the deployed contract address into `.env` as `TOKEN_ADDRESS`, then start the API:
+Once `.env` has been updated, start the API:
 
 ```bash
 npm start
@@ -143,8 +165,8 @@ The full example is in [.env.example](.env.example). These are the important val
 | `ADMIN_API_KEY` | protects deployment, mint and monitor routes |
 | `WORKER_ENABLED` | enables the in-process job worker |
 
-`HD_MNEMONIC` and `TREASURY_PRIVATE_KEY` are secrets. The mnemonic in `.env.example` is the
-public Hardhat test mnemonic and must not be used with real funds.
+`RPC_URL`, `HD_MNEMONIC` and `TREASURY_PRIVATE_KEY` should not be committed. Use disposable
+Sepolia wallets only. The values in `.env.example` are placeholders and must be replaced.
 
 If the API keys are not configured, authentication is disabled. When they are configured,
 send one of these headers:
@@ -155,6 +177,9 @@ x-admin-api-key: <ADMIN_API_KEY>
 ```
 
 ## Deploying and minting MockUSDC
+
+The Sepolia contract above is already deployed, so normally you only need to mint test
+tokens to your own treasury or deposit address. Deploying another contract is optional.
 
 The dashboard provides the easiest flow:
 
