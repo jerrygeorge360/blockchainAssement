@@ -12,9 +12,9 @@ main operations:
 - paying tokens out from the treasury
 - sweeping tokens from deposit addresses back to the treasury
 
-I used TypeScript and Express for the API, viem for blockchain calls, Prisma for persistence
-and Hardhat for the contract tests. SQLite keeps the project easy to run locally, although I
-would use PostgreSQL for a deployed production service.
+I used TypeScript and Express for the API, viem for blockchain calls, Prisma with PostgreSQL
+for persistence and Hardhat for the contract tests. Docker keeps the local database setup
+close to the Supabase database used in production.
 
 ## Internal balances
 
@@ -165,7 +165,7 @@ multi-block reorg in an integration test would make the test unnecessarily fragi
 
 The current implementation still has boundaries I would address before production:
 
-- replace SQLite with PostgreSQL and migrations
+- add production database backups and recovery drills
 - use KMS/HSM-backed treasury signing
 - move the worker out of the API process
 - use Redis or another shared rate-limit store

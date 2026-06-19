@@ -83,7 +83,7 @@ HTTP request
   -> Express route
   -> MoneyMovementService
   -> repository and blockchain adapter
-  -> SQLite and the EVM network
+  -> PostgreSQL and the EVM network
 ```
 
 I kept the business logic behind `MoneyMovementRepository` and `BlockchainAdapter`. This
@@ -94,6 +94,7 @@ test the service with a controlled chain implementation.
 
 - Node.js 22 or newer
 - npm 10 or newer
+- Docker with Docker Compose
 
 ## Local setup
 
@@ -110,12 +111,13 @@ The public testnet details are:
 | Decimals | `6` |
 | Explorer | [View MockUSDC on Sepolia Etherscan](https://sepolia.etherscan.io/address/0x21a2d4637eEd54F490701bE3d42Fcd041f13C588) |
 
-First install the dependencies and create the local SQLite database:
+First install the dependencies, start PostgreSQL and apply the migrations:
 
 ```bash
 npm install
 cp .env.example .env
-npm run db:push
+npm run db:up
+npm run db:migrate:deploy
 npm run compile
 ```
 
@@ -156,6 +158,8 @@ The full example is in [.env.example](.env.example). These are the important val
 | Variable | Use |
 | --- | --- |
 | `DATABASE_URL` | Prisma database connection |
+| `DIRECT_URL` | direct PostgreSQL connection used by Prisma migrations |
+| `TEST_DATABASE_URL` | isolated PostgreSQL schema used by the test suite |
 | `RPC_URL` | RPC endpoint for the selected EVM network |
 | `CHAIN_ID` | selected chain ID |
 | `TOKEN_ADDRESS` | deployed MockUSDC contract |
@@ -183,6 +187,31 @@ send one of these headers:
 x-api-key: <API_KEY>
 x-admin-api-key: <ADMIN_API_KEY>
 ```
+
+## Render and Supabase
+
+Create a Supabase project, open its database connection settings and copy both connection
+URLs. On Render, create a Web Service from this repository and use:
+
+```text
+Build Command: npm install && npm run build
+Start Command: npm run db:migrate:deploy && npm start
+Health Check Path: /health
+```
+
+Add the values from `.env.example` to the Render environment, with these changes:
+
+- `DATABASE_URL` is the Supabase pooled connection URL.
+- `DIRECT_URL` is the Supabase direct connection URL used for migrations.
+- `TEST_DATABASE_URL` is only needed locally and should be omitted on Render.
+- `RPC_URL` must contain your own Sepolia provider key.
+- `HD_MNEMONIC` and `TREASURY_PRIVATE_KEY` must be disposable Sepolia credentials.
+- `API_KEY` and `ADMIN_API_KEY` should be long random values. Requests without the correct
+  header will return `401 UNAUTHORIZED`.
+
+The Render free service can sleep when idle, so the in-process worker is not guaranteed to
+run continuously. Manual sync from the dashboard or API is still available after the
+service wakes up.
 
 ## Deploying and minting MockUSDC
 
@@ -311,8 +340,15 @@ normal deposit, payout and sweep flow as well as:
 
 ## Database
 
-The project uses Prisma with SQLite by default. Balances are stored as strings and converted
-to `BigInt` in the application to avoid floating-point problems.
+The project uses Prisma with PostgreSQL. Locally, `npm run db:up` starts PostgreSQL 16 in
+Docker. The application and test suite use separate schemas in the same local database.
+Balances are stored as strings and converted to `BigInt` in the application to avoid
+floating-point problems.
+
+Production uses the same Prisma schema and migrations. For Supabase, set `DATABASE_URL` to
+the pooled connection URL and `DIRECT_URL` to the direct connection URL from the Supabase
+database settings. Set both values in the hosting provider's environment variables and run
+`npm run db:migrate:deploy` during deployment. Database passwords must not be committed.
 
 Every balance change is written in the same database transaction as a ledger entry. The
 ledger provides the history while the balance table provides the current value.
@@ -324,7 +360,8 @@ private keys or the mnemonic.
 
 This is an assessment MVP, so I kept some infrastructure choices simple:
 
-- SQLite is useful for local development but I would use PostgreSQL in production.
+- A single PostgreSQL container is enough locally; production availability and backups are
+  handled by the database provider.
 - The job worker runs in the API process. I would run it as a separate worker service.
 - Rate limiting is stored in memory rather than Redis.
 - Deposit scanning is manually triggered instead of running continuously.
