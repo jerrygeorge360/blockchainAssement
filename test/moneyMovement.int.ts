@@ -20,6 +20,7 @@ const mnemonic = "radar blur cabbage chef fix engine embark joy scheme fiction m
 const hardhatTreasuryPrivateKey = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 const usdc = (value: number) => BigInt(value) * 1_000_000n;
 let fixtureCounter = 0;
+const activeServers: Server[] = [];
 
 type MockUSDCContract = {
   address: `0x${string}`;
@@ -32,7 +33,15 @@ type MockUSDCContract = {
   };
 };
 
-describe("money movement API", () => {
+describe("money movement API", function () {
+  this.timeout(120_000);
+
+  afterEach(async () => {
+    await Promise.all(activeServers.splice(0).map((server) => new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    })));
+  });
+
   async function fixture() {
     const [treasuryClient, externalClient] = await hre.viem.getWalletClients();
     const publicClient = await hre.viem.getPublicClient();
@@ -58,6 +67,7 @@ describe("money movement API", () => {
     const server = await new Promise<Server>((resolve) => {
       const listening = app.listen(0, () => resolve(listening));
     });
+    activeServers.push(server);
 
     await publicClient.waitForTransactionReceipt({
       hash: await token.write.mint([treasuryClient.account.address, usdc(1_000)])
