@@ -89,6 +89,18 @@
             "body": { "mode": "raw", "raw": "{\n  \"depth\": 12\n}" },
             "url": "{{baseUrl}}/sync/reorg-check"
           }
+        },
+        {
+          "name": "Reconcile transactions",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/sync/transactions"
+          }
         }
       ]
     },

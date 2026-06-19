@@ -77,8 +77,14 @@ Payouts use a hold-before-send flow:
 5. Broadcast the treasury transfer.
 6. Confirm the transaction and clear the pending amount.
 
-If broadcasting or confirmation fails, the payout is marked as failed and the held amount
-is returned to the user's available balance.
+If broadcasting fails before the node accepts the transaction, the send is retried with the
+same reserved nonce. After the configured attempts are exhausted, the payout is marked as
+failed and the held amount is returned to the user's available balance.
+
+Once a transaction hash exists, an unknown confirmation result does not release the hold.
+The hash, nonce and broadcast time remain in the database. Reconciliation checks the receipt
+and either confirms the payout, refunds a reverted transaction or marks an old transaction
+as stuck. A stuck transaction can still become confirmed when a later pass finds its receipt.
 
 The liquidity check accounts for payouts that are already in progress. Without that
 reservation, two requests could both pass a treasury balance check and then try to spend
@@ -95,6 +101,11 @@ transaction that is expected to fail.
 A production version would need a gas funding process, batched gas top-ups or a custody
 provider that handles sweeps. For this implementation I chose to expose the missing-gas
 condition clearly.
+
+The database and blockchain cannot be updated in one ACID transaction. I use a small saga:
+create the pending sweep, broadcast, persist the hash and nonce, then settle it from the
+receipt. A failed sweep has no confirmed ledger entry, while an unknown broadcast remains
+available to the reconciliation worker.
 
 ## Separation between the service and infrastructure
 
@@ -113,7 +124,7 @@ isolated; I did not add separate abstractions for every class.
 
 ## Background jobs
 
-Deposit sync, payouts, sweeps and reorg checks can be added to a persisted job queue. Jobs
+Deposit sync, payouts, sweeps, reorg checks and transaction reconciliation can be added to a persisted job queue. Jobs
 record their status, attempts, next run time and last error. Failed jobs use retry backoff.
 
 The worker currently runs inside the API process. This is convenient for the assessment,
@@ -141,6 +152,10 @@ against real contract calls and event logs. The tests cover:
 - missing sweep gas
 - concurrent treasury payouts
 - treasury liquidity reservations
+- duplicate deposit reprocessing
+- bounded transaction send retries
+- stuck transaction reconciliation
+- failed sweep settlement
 - deposit rollback after a multi-block reorg
 
 I used a controlled chain implementation only for the reorg test because producing a stable

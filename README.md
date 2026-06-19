@@ -42,8 +42,9 @@ Before sending a payout, the amount is moved from the user's available balance t
 The application then checks treasury liquidity and sends the token transaction.
 
 If the transaction succeeds, the pending amount is cleared. If it fails, the amount is
-returned to the user's available balance. Treasury broadcasts are serialized to prevent
-nonce collisions when two payouts happen at the same time.
+returned to the user's available balance. If confirmation is unknown, the hold remains
+pending until reconciliation finds a receipt. Treasury broadcasts reserve and reuse one
+nonce during bounded retries and are serialized to prevent concurrent nonce collisions.
 
 ### Sweep
 
@@ -52,6 +53,10 @@ user's internal balance because the user was already credited when the deposit w
 
 Small balances are skipped. A sweep also fails early with `INSUFFICIENT_GAS` if the deposit
 wallet does not have enough native currency to pay for gas.
+
+The sweep record is created before broadcast. The transaction hash, nonce and broadcast
+time are stored after submission. Confirmed sweeps get a ledger entry; failed sweeps do not.
+Unknown transactions remain unsettled until reconciliation checks them again.
 
 ## Project structure
 
@@ -164,6 +169,9 @@ The full example is in [.env.example](.env.example). These are the important val
 | `API_KEY` | protects the normal API routes |
 | `ADMIN_API_KEY` | protects deployment, mint and monitor routes |
 | `WORKER_ENABLED` | enables the in-process job worker |
+| `CHAIN_SEND_MAX_ATTEMPTS` | bounded retries before a transaction submission is accepted |
+| `TX_CONFIRMATION_TIMEOUT_MS` | request wait time before reconciliation takes over |
+| `TX_STUCK_AFTER_MS` | age at which an unconfirmed transaction is marked stuck |
 
 `RPC_URL`, `HD_MNEMONIC` and `TREASURY_PRIVATE_KEY` should not be committed. Use disposable
 Sepolia wallets only. The values in `.env.example` are placeholders and must be replaced.
@@ -224,6 +232,7 @@ is not suitable for a real token.
 | `GET` | `/users/:id/balance` | get internal available and pending balances |
 | `POST` | `/sync/deposits` | scan and credit confirmed deposits |
 | `POST` | `/sync/reorg-check` | check recent deposits for reorgs |
+| `POST` | `/sync/transactions` | reconcile pending, broadcast and stuck transactions |
 | `POST` | `/payouts` | create and process a payout |
 | `GET` | `/payouts/:id` | get a payout |
 | `POST` | `/sweeps` | sweep one user or all users |
@@ -235,8 +244,9 @@ is not suitable for a real token.
 | `GET` | `/admin/contracts/deployments` | list contract deployments |
 | `GET` | `/admin/contracts/monitor` | read current contract state |
 
-Deposit sync, payouts, sweeps and reorg checks also have `/async` variants that add the
-operation to the job queue.
+Deposit sync, payouts, sweeps, reorg checks and transaction reconciliation have `/async`
+variants that add the operation to the job queue. The worker also runs reconciliation each
+time it drains the queue.
 
 There is a Postman collection at
 [docs/blockchainAssement.postman_collection.json](docs/blockchainAssement.postman_collection.json).
@@ -294,6 +304,9 @@ normal deposit, payout and sweep flow as well as:
 - deposit wallets without gas
 - concurrent payout nonce handling
 - concurrent payouts competing for treasury liquidity
+- bounded transaction send retries using the same nonce
+- stuck transaction detection and later confirmation
+- failed sweeps without confirmed sweep ledger entries
 - multi-block reorg rollback and cursor rewind
 
 ## Database
@@ -317,7 +330,11 @@ This is an assessment MVP, so I kept some infrastructure choices simple:
 - Deposit scanning is manually triggered instead of running continuously.
 - Deposit wallets need native currency before they can be swept.
 - Signing uses environment variables. A production implementation should use KMS or an HSM.
-- Payout confirmation happens in the HTTP request instead of a separate confirmation worker.
+- The API waits briefly for confirmation, and the in-process worker reconciles transactions
+  that remain pending. A production deployment should use a dedicated worker.
+- Database writes and blockchain broadcasts cannot share one ACID transaction. Persisted
+  states, hashes, nonces and reconciliation provide a saga, but a narrow crash window still
+  exists between node acceptance and saving the returned transaction hash.
 
 The design notes for the assessment are in
 [docs/ASSESSMENT_CASE.md](docs/ASSESSMENT_CASE.md).
