@@ -24,6 +24,77 @@ not calculate a user's available balance directly from their wallet balance.
 - a dashboard for deploying, minting and monitoring MockUSDC
 - CLI and HTTP options for minting test tokens
 
+## Architecture
+
+The service is layered, with two interface boundaries (ports and adapters) so the business
+logic never depends directly on the database or the blockchain.
+
+```text
+HTTP layer (Express)            routing, API-key auth, rate limit, request validation
+        │
+MoneyMovementService            all business rules: deposit, payout, sweep, reorg, reconcile
+        ├── MoneyMovementRepository (port)  ──►  PrismaStore (PostgreSQL)
+        └── BlockchainAdapter       (port)  ──►  EvmViemAdapter ──► TokenClient ──► viem
+        │
+WorkerQueue                     drains persisted jobs and calls the same service methods
+```
+
+The decisions behind this:
+
+- **Internal ledger is the source of truth.** A user's spendable funds come from the
+  `Balance` table (`available` / `pending`), never from a live chain balance read. On-chain
+  state is an *input* (deposits we observe) and *inventory* (treasury/deposit wallets we
+  operate). This is what makes confirmations, holds, and reorg rollbacks possible.
+- **Ports and adapters.** [MoneyMovementService](src/moneyMovementService.ts) depends only on
+  the [MoneyMovementRepository](src/store/moneyMovementRepository.ts) and
+  [BlockchainAdapter](src/blockchain/blockchainAdapter.ts) interfaces. Prisma and viem live
+  behind them ([PrismaStore](src/store/prismaStore.ts),
+  [EvmViemAdapter](src/blockchain/plugins/evmViemAdapter.ts)). The chain or database can be
+  swapped without touching business logic, and the tests inject a controllable stub chain
+  instead of mocking viem.
+- **Strategy for sweeps.** Sweep policy is isolated in
+  [SweepStrategy](src/domain/sweepStrategy.ts) (threshold based: skip dust, fail on missing
+  gas, otherwise sweep), so the rule can change without touching the flow.
+- **State machine for transaction lifecycle.**
+  [TransactionStateMachine](src/domain/transactionStateMachine.ts) validates the allowed
+  transitions (`pending → broadcast → confirmed | failed | stuck`), so an illegal state
+  change throws instead of corrupting a record.
+- **Job/worker pattern.** Long-running blockchain work can be enqueued as persisted `Job`
+  rows and drained by [WorkerQueue](src/workerQueue.ts) with retries and backoff.
+
+### Handling the "no shared transaction" problem (saga)
+
+A database write and a blockchain broadcast cannot be one ACID transaction. Payouts and
+sweeps are therefore modelled as a **saga**: persist the intent first (move funds to a hold),
+broadcast with a reserved nonce, then settle on confirmation. Anything left in an unknown
+state is resolved by a separate **reconciliation** pass (`/sync/transactions`) that reads the
+receipt and either confirms, fails-and-refunds, or marks the transaction stuck. A balance is
+never debited without either an external transfer or a refund.
+
+### Concurrency model
+
+Two in-process serialization queues protect against races within a single instance:
+
+- Balance-mutating operations (user creation, deposit sync, payout holds) run through one
+  queue so credits and holds cannot interleave.
+- Treasury broadcasts run through a second queue so two concurrent payouts cannot grab the
+  same nonce; the slower confirmation waits still overlap.
+
+Liquidity is also checked net of in-flight (held but unconfirmed) payouts, so concurrent
+payouts cannot each pass the same check and jointly overdraw the treasury.
+
+### Data model
+
+`User`, `Balance`, `LedgerEntry`, `DepositObservation`, `Payout`, `Sweep`, `ChainCursor`,
+and `Job`. Every balance change is written in the same database transaction as a
+`LedgerEntry`, so the balance is the current value and the ledger is the auditable history.
+Deposit credits are idempotent (keyed by transaction hash + log index) and deposit
+observations record block hashes so reorgs can be detected and rolled back. The deeper
+rationale, including how this compares to a full double-entry ledger, is in
+[docs/LEDGER_DESIGN.md](docs/LEDGER_DESIGN.md).
+
+A file-by-file module map is in [Project structure](#project-structure) below.
+
 ## How the money flows work
 
 ### Deposit
