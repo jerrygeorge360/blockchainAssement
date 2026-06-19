@@ -3,277 +3,331 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Nextrade Contract Operations</title>
+    <title>LedgerFlow Operations</title>
     <style>
       :root {
-        --ink: #15211a;
-        --muted: #647067;
-        --paper: #f7f2e8;
-        --panel: #fffaf0;
-        --line: #ded3bd;
-        --accent: #0c7c59;
-        --accent-strong: #07543d;
-        --danger: #a13d2d;
-        --shadow: 0 22px 70px rgba(32, 45, 35, 0.16);
+        --bg: #07110f;
+        --surface: #0d1b18;
+        --surface-2: #12231f;
+        --line: rgba(213, 244, 230, 0.12);
+        --text: #eefbf5;
+        --muted: #91aaa0;
+        --green: #38e39f;
+        --green-dark: #103d2d;
+        --amber: #ffc96b;
+        --danger: #ff847c;
+        --shadow: 0 24px 80px rgba(0, 0, 0, 0.32);
       }
 
-      * {
-        box-sizing: border-box;
-      }
-
+      * { box-sizing: border-box; }
       body {
         margin: 0;
         min-height: 100vh;
-        color: var(--ink);
-        font-family: Georgia, "Times New Roman", serif;
+        color: var(--text);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         background:
-          radial-gradient(circle at 12% 12%, rgba(12, 124, 89, 0.18), transparent 28rem),
-          linear-gradient(135deg, #efe2c8 0%, #f9f4ea 48%, #dbe8d8 100%);
+          radial-gradient(circle at 84% 4%, rgba(56, 227, 159, 0.12), transparent 28rem),
+          radial-gradient(circle at 8% 72%, rgba(255, 201, 107, 0.06), transparent 24rem),
+          var(--bg);
       }
 
-      main {
-        width: min(1120px, calc(100% - 32px));
-        margin: 0 auto;
-        padding: 48px 0;
-      }
+      button, input { font: inherit; }
+      button { cursor: pointer; }
+      code { color: var(--green); }
 
-      header {
-        display: grid;
-        gap: 12px;
-        margin-bottom: 28px;
-      }
+      .shell { width: min(1180px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0 64px; }
+      .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 64px; }
+      .brand { display: flex; align-items: center; gap: 12px; font-weight: 760; letter-spacing: -0.02em; }
+      .mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: #07110f; background: var(--green); box-shadow: 0 0 32px rgba(56, 227, 159, 0.22); }
+      .network { display: flex; align-items: center; gap: 8px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: rgba(13, 27, 24, 0.72); font-size: 0.82rem; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); }
 
-      h1 {
-        max-width: 780px;
-        margin: 0;
-        font-size: clamp(2.3rem, 6vw, 5.4rem);
-        line-height: 0.9;
-        letter-spacing: -0.06em;
-      }
+      .hero { display: grid; grid-template-columns: 1.2fr 0.8fr; align-items: end; gap: 48px; margin-bottom: 38px; }
+      .eyebrow { margin: 0 0 14px; color: var(--green); font-size: 0.78rem; font-weight: 750; letter-spacing: 0.16em; text-transform: uppercase; }
+      h1 { max-width: 750px; margin: 0; font-size: clamp(2.8rem, 7vw, 6.4rem); line-height: 0.9; letter-spacing: -0.065em; }
+      .hero-copy { margin: 0 0 6px; color: var(--muted); font-size: 1rem; line-height: 1.7; }
+      .auth { display: grid; gap: 8px; }
+      label { color: var(--muted); font-size: 0.78rem; font-weight: 680; letter-spacing: 0.03em; }
+      input { width: 100%; border: 1px solid var(--line); border-radius: 12px; outline: none; padding: 13px 14px; color: var(--text); background: rgba(7, 17, 15, 0.72); transition: border 150ms ease, box-shadow 150ms ease; }
+      input:focus { border-color: rgba(56, 227, 159, 0.6); box-shadow: 0 0 0 3px rgba(56, 227, 159, 0.08); }
+      input::placeholder { color: #52675f; }
 
-      p {
-        margin: 0;
-        color: var(--muted);
-        font-size: 1.05rem;
-        line-height: 1.65;
-      }
+      .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; overflow: hidden; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--line); box-shadow: var(--shadow); }
+      .stat { min-width: 0; padding: 20px; background: rgba(13, 27, 24, 0.94); }
+      .stat-name { display: block; margin-bottom: 8px; color: var(--muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.1em; }
+      .stat-value { display: block; overflow: hidden; font-size: 1rem; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
 
-      .grid {
-        display: grid;
-        grid-template-columns: 1.1fr 0.9fr;
-        gap: 20px;
-      }
+      .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; }
+      .workflow { display: grid; gap: 14px; }
+      .card { border: 1px solid var(--line); border-radius: 18px; background: rgba(13, 27, 24, 0.9); box-shadow: var(--shadow); }
+      .step { display: grid; grid-template-columns: 46px 1fr; gap: 17px; padding: 22px; }
+      .step-number { display: grid; place-items: center; align-self: start; width: 38px; height: 38px; border: 1px solid rgba(56, 227, 159, 0.24); border-radius: 12px; color: var(--green); background: rgba(56, 227, 159, 0.06); font-size: 0.85rem; font-weight: 800; }
+      h2 { margin: 1px 0 6px; font-size: 1.08rem; letter-spacing: -0.02em; }
+      .description { margin: 0 0 18px; color: var(--muted); font-size: 0.88rem; line-height: 1.55; }
+      .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .field { display: grid; gap: 7px; min-width: 0; }
+      .field.full { grid-column: 1 / -1; }
+      .actions { display: flex; gap: 9px; margin-top: 12px; }
+      .button { border: 0; border-radius: 11px; padding: 12px 15px; color: #07110f; background: var(--green); font-weight: 760; transition: transform 150ms ease, opacity 150ms ease; }
+      .button:hover { transform: translateY(-1px); }
+      .button:disabled { cursor: wait; opacity: 0.55; transform: none; }
+      .button.secondary { border: 1px solid var(--line); color: var(--text); background: var(--surface-2); }
 
-      .card {
-        padding: 24px;
-        border: 1px solid var(--line);
-        border-radius: 28px;
-        background: rgba(255, 250, 240, 0.82);
-        box-shadow: var(--shadow);
-        backdrop-filter: blur(10px);
-      }
+      .side { display: grid; align-content: start; gap: 20px; }
+      .side-card { padding: 20px; }
+      .side-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+      .side-title h2 { margin: 0; }
+      .badge { padding: 5px 8px; border-radius: 999px; color: var(--green); background: rgba(56, 227, 159, 0.1); font-size: 0.68rem; font-weight: 760; letter-spacing: 0.08em; text-transform: uppercase; }
+      pre { overflow: auto; min-height: 230px; max-height: 410px; margin: 0; padding: 15px; border: 1px solid var(--line); border-radius: 12px; color: #c9e8da; background: #07100e; font: 0.76rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .deployments { display: grid; gap: 9px; max-height: 330px; overflow: auto; }
+      .deployment { padding: 13px; border: 1px solid var(--line); border-radius: 12px; background: rgba(7, 17, 15, 0.55); }
+      .deployment strong { display: block; margin-bottom: 6px; font-size: 0.82rem; }
+      .mono { overflow: hidden; color: var(--muted); font: 0.72rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
+      .empty { color: var(--muted); font-size: 0.84rem; }
+      .error-text { color: var(--danger); }
+      .success-text { color: var(--green); }
 
-      .card h2 {
-        margin: 0 0 16px;
-        font-size: 1.35rem;
+      @media (max-width: 900px) {
+        .hero, .layout { grid-template-columns: 1fr; }
+        .hero { gap: 28px; }
+        .side { grid-template-columns: 1fr 1fr; }
       }
-
-      button {
-        width: 100%;
-        border: 0;
-        border-radius: 18px;
-        padding: 16px 18px;
-        color: #fff;
-        background: var(--accent);
-        font: 700 1rem ui-sans-serif, system-ui, sans-serif;
-        cursor: pointer;
-        transition: transform 150ms ease, background 150ms ease;
-      }
-
-      button:hover {
-        transform: translateY(-1px);
-        background: var(--accent-strong);
-      }
-
-      button:disabled {
-        cursor: wait;
-        opacity: 0.65;
-      }
-
-      input {
-        width: 100%;
-        margin: 10px 0;
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        padding: 14px 16px;
-        color: var(--ink);
-        background: #fffdf7;
-        font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace;
-      }
-
-      pre {
-        overflow: auto;
-        min-height: 180px;
-        margin: 0;
-        border-radius: 20px;
-        padding: 18px;
-        color: #d9fbe9;
-        background: #122019;
-        font-size: 0.85rem;
-        line-height: 1.5;
-      }
-
-      .deployments {
-        display: grid;
-        gap: 12px;
-      }
-
-      .deployment {
-        border: 1px solid var(--line);
-        border-radius: 18px;
-        padding: 14px;
-        background: #fffdf7;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.82rem;
-        overflow-wrap: anywhere;
-      }
-
-      .status {
-        display: inline-flex;
-        margin-bottom: 10px;
-        border-radius: 999px;
-        padding: 6px 10px;
-        color: #fff;
-        background: var(--accent);
-        font-family: ui-sans-serif, system-ui, sans-serif;
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-      }
-
-      .error {
-        color: var(--danger);
-      }
-
-      @media (max-width: 820px) {
-        .grid {
-          grid-template-columns: 1fr;
-        }
+      @media (max-width: 640px) {
+        .shell { width: min(100% - 20px, 1180px); padding-top: 14px; }
+        .topbar { margin-bottom: 44px; }
+        .network span:last-child { display: none; }
+        .stats, .side { grid-template-columns: 1fr; }
+        .step { grid-template-columns: 1fr; }
+        .fields { grid-template-columns: 1fr; }
+        .field.full { grid-column: auto; }
       }
     </style>
   </head>
   <body>
-    <main>
-      <header>
-        <h1>Contract Operations Dashboard</h1>
-        <p>Deploy and monitor the assessment ERC-20 contract without running deployment commands manually. The backend uses viem, stores deployments in Prisma, and reads live chain state from the configured RPC.</p>
-      </header>
+    <main class="shell">
+      <nav class="topbar">
+        <div class="brand"><span class="mark">L</span> LedgerFlow</div>
+        <div class="network"><span class="dot"></span><span id="network-label">Connecting to chain</span></div>
+      </nav>
 
-      <section class="grid">
-        <div class="card">
-          <h2>Deploy MockUSDC</h2>
-          <p>Requires compiled artifacts. Run <code>npm run compile</code> once before deploying.</p>
-          <br>
-          <button id="deploy">Deploy Contract</button>
-          <br><br>
-          <h2>Deployments</h2>
-          <div id="deployments" class="deployments"></div>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Contract operations</p>
+          <h1>Move test money with confidence.</h1>
+        </div>
+        <div>
+          <p class="hero-copy">Deploy MockUSDC, mint test liquidity, and verify live chain state from one operational surface.</p>
+          <div class="auth">
+            <label for="api-key">ADMIN API KEY</label>
+            <input id="api-key" type="password" autocomplete="current-password" placeholder="Required when ADMIN_API_KEY is configured">
+          </div>
+        </div>
+      </section>
+
+      <section class="stats" aria-label="Contract summary">
+        <div class="stat"><span class="stat-name">Contract</span><span class="stat-value" id="stat-contract">Not selected</span></div>
+        <div class="stat"><span class="stat-name">Total supply</span><span class="stat-value" id="stat-supply">—</span></div>
+        <div class="stat"><span class="stat-name">Latest block</span><span class="stat-value" id="stat-block">—</span></div>
+      </section>
+
+      <section class="layout">
+        <div class="workflow">
+          <article class="card step">
+            <div class="step-number">01</div>
+            <div>
+              <h2>Deploy or select MockUSDC</h2>
+              <p class="description">Deploy a fresh contract with the configured treasury signer, or paste an existing address to operate it.</p>
+              <div class="field full">
+                <label for="address">CONTRACT ADDRESS</label>
+                <input id="address" placeholder="0x… (leave blank before first deployment)">
+              </div>
+              <div class="actions">
+                <button class="button" id="deploy">Deploy new contract</button>
+                <button class="button secondary" id="monitor">Load address</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card step">
+            <div class="step-number">02</div>
+            <div>
+              <h2>Mint test liquidity</h2>
+              <p class="description">Mint human-readable mUSDC. With six decimals, entering <code>1000</code> sends <code>1000000000</code> base units.</p>
+              <div class="fields">
+                <div class="field full">
+                  <label for="recipient">RECIPIENT ADDRESS</label>
+                  <input id="recipient" placeholder="Defaults to the configured treasury">
+                </div>
+                <div class="field">
+                  <label for="amount">AMOUNT (mUSDC)</label>
+                  <input id="amount" inputmode="decimal" value="1000" placeholder="1000">
+                </div>
+                <div class="field">
+                  <label for="mint-contract">TOKEN CONTRACT</label>
+                  <input id="mint-contract" placeholder="Uses selected contract">
+                </div>
+              </div>
+              <div class="actions"><button class="button" id="mint">Mint mUSDC</button></div>
+            </div>
+          </article>
+
+          <article class="card step">
+            <div class="step-number">03</div>
+            <div>
+              <h2>Verify on-chain state</h2>
+              <p class="description">Refresh the monitor after a transaction to confirm total supply and the latest indexed block.</p>
+              <div class="actions"><button class="button secondary" id="refresh">Refresh chain state</button></div>
+            </div>
+          </article>
         </div>
 
-        <div class="card">
-          <h2>Monitor Contract</h2>
-          <p>Leave blank to monitor the latest stored MockUSDC deployment.</p>
-          <input id="api-key" placeholder="admin api key">
-          <input id="address" placeholder="0x contract address">
-          <button id="monitor">Refresh Monitor</button>
-          <br><br>
-          <pre id="output">{}</pre>
-        </div>
+        <aside class="side">
+          <section class="card side-card">
+            <div class="side-title"><h2>Activity</h2><span class="badge" id="activity-status">Ready</span></div>
+            <pre id="output">Select a contract or deploy a new one to begin.</pre>
+          </section>
+          <section class="card side-card">
+            <div class="side-title"><h2>Deployment history</h2><span class="badge">Prisma</span></div>
+            <div id="deployments" class="deployments"><span class="empty">Loading deployments…</span></div>
+          </section>
+        </aside>
       </section>
     </main>
 
     <script>
-      const deployButton = document.querySelector("#deploy");
-      const monitorButton = document.querySelector("#monitor");
-      const deploymentsEl = document.querySelector("#deployments");
-      const outputEl = document.querySelector("#output");
-      const addressEl = document.querySelector("#address");
-      const apiKeyEl = document.querySelector("#api-key");
-      apiKeyEl.value = localStorage.getItem("admin-api-key") || "";
+      const $ = (selector) => document.querySelector(selector);
+      const elements = {
+        apiKey: $("#api-key"), address: $("#address"), mintContract: $("#mint-contract"),
+        recipient: $("#recipient"), amount: $("#amount"), output: $("#output"),
+        deployments: $("#deployments"), activity: $("#activity-status"), network: $("#network-label"),
+        statContract: $("#stat-contract"), statSupply: $("#stat-supply"), statBlock: $("#stat-block")
+      };
+      elements.apiKey.value = localStorage.getItem("ledgerflow-admin-key") || "";
 
-      async function api(path, options) {
-        const apiKey = apiKeyEl.value.trim();
-        if (apiKey) {
-          localStorage.setItem("admin-api-key", apiKey);
-        }
-        const headers = {
-          ...(options && options.headers ? options.headers : {}),
-          ...(apiKey ? { "x-admin-api-key": apiKey } : {})
-        };
-        const response = await fetch(path, { ...options, headers });
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(payload.error || "Request failed");
-        }
+      function setActivity(label, kind = "") {
+        elements.activity.textContent = label;
+        elements.activity.className = `badge ${kind}`;
+      }
+
+      function show(payload, kind = "") {
+        elements.output.textContent = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
+        elements.output.className = kind === "error" ? "error-text" : kind === "success" ? "success-text" : "";
+      }
+
+      async function api(path, options = {}) {
+        const key = elements.apiKey.value.trim();
+        if (key) localStorage.setItem("ledgerflow-admin-key", key);
+        const response = await fetch(path, {
+          ...options,
+          headers: {
+            ...(options.body ? { "content-type": "application/json" } : {}),
+            ...(key ? { "x-admin-api-key": key } : {}),
+            ...(options.headers || {})
+          }
+        });
+        const payload = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+        if (!response.ok) throw new Error(payload.error || "Request failed");
         return payload;
+      }
+
+      function selectContract(address) {
+        elements.address.value = address;
+        elements.mintContract.value = address;
+      }
+
+      async function monitor() {
+        const address = elements.address.value.trim();
+        const data = await api(`/admin/contracts/monitor${address ? `?address=${encodeURIComponent(address)}` : ""}`);
+        selectContract(data.contract.address);
+        if (!elements.recipient.value) elements.recipient.value = data.treasuryAddress || "";
+        elements.network.textContent = `Chain ${data.chainId} · connected`;
+        elements.statContract.textContent = `${data.contract.symbol || "Token"} · ${data.contract.address.slice(0, 8)}…${data.contract.address.slice(-6)}`;
+        elements.statSupply.textContent = data.contract.totalSupply === null
+          ? "Unavailable"
+          : `${formatUnits(data.contract.totalSupply, data.tokenDecimals || 6)} ${data.contract.symbol || "tokens"}`;
+        elements.statBlock.textContent = Number(data.latestBlock).toLocaleString();
+        show(data);
+        setActivity("Live");
+        return data;
+      }
+
+      function formatUnits(value, decimals) {
+        const raw = String(value).padStart(decimals + 1, "0");
+        const whole = raw.slice(0, -decimals) || "0";
+        const fraction = raw.slice(-decimals).replace(/0+$/, "");
+        return fraction ? `${whole}.${fraction}` : whole;
       }
 
       async function refreshDeployments() {
         const deployments = await api("/admin/contracts/deployments");
-        deploymentsEl.innerHTML = deployments.length
-          ? deployments.map((deployment) => `
-            <div class="deployment">
-              <span class="status">${deployment.status}</span><br>
-              <strong>${deployment.name}</strong><br>
-              ${deployment.address}<br>
-              tx: ${deployment.txHash}<br>
-              block: ${deployment.blockNumber}
-            </div>
-          `).join("")
-          : "<p>No deployments recorded yet.</p>";
+        elements.deployments.replaceChildren();
+        if (!deployments.length) {
+          const empty = document.createElement("span");
+          empty.className = "empty";
+          empty.textContent = "No deployments recorded yet.";
+          elements.deployments.append(empty);
+          return;
+        }
+        deployments.forEach((deployment) => {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = "deployment";
+          item.innerHTML = `<strong>${deployment.name} · block ${deployment.blockNumber}</strong>`;
+          const address = document.createElement("div");
+          address.className = "mono";
+          address.textContent = deployment.address;
+          const tx = document.createElement("div");
+          tx.className = "mono";
+          tx.textContent = `tx ${deployment.txHash}`;
+          item.append(address, tx);
+          item.addEventListener("click", () => { selectContract(deployment.address); run("Loading contract", monitor); });
+          elements.deployments.append(item);
+        });
       }
 
-      async function monitor() {
-        const address = addressEl.value.trim();
-        const query = address ? `?address=${encodeURIComponent(address)}` : "";
-        const payload = await api(`/admin/contracts/monitor${query}`);
-        outputEl.textContent = JSON.stringify(payload, null, 2);
+      async function run(label, operation, button) {
+        if (button) button.disabled = true;
+        setActivity(label);
+        show(`${label}…`);
+        try {
+          const result = await operation();
+          if (result) show(result, "success");
+          return result;
+        } catch (error) {
+          setActivity("Failed");
+          show(error.message, "error");
+        } finally {
+          if (button) button.disabled = false;
+        }
       }
 
-      deployButton.addEventListener("click", async () => {
-        deployButton.disabled = true;
-        outputEl.textContent = "Deploying...";
-        try {
-          const deployment = await api("/admin/contracts/mock-usdc/deploy", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: "{}"
-          });
-          addressEl.value = deployment.address;
-          await refreshDeployments();
-          await monitor();
-        } catch (error) {
-          outputEl.innerHTML = `<span class="error">${error.message}</span>`;
-        } finally {
-          deployButton.disabled = false;
-        }
-      });
+      $("#deploy").addEventListener("click", (event) => run("Deploying", async () => {
+        const deployment = await api("/admin/contracts/mock-usdc/deploy", { method: "POST", body: "{}" });
+        selectContract(deployment.address);
+        await refreshDeployments();
+        await monitor();
+        return deployment;
+      }, event.currentTarget));
 
-      monitorButton.addEventListener("click", async () => {
-        monitorButton.disabled = true;
-        try {
-          await monitor();
-        } catch (error) {
-          outputEl.innerHTML = `<span class="error">${error.message}</span>`;
-        } finally {
-          monitorButton.disabled = false;
-        }
-      });
+      $("#mint").addEventListener("click", (event) => run("Minting", async () => {
+        const result = await api("/admin/contracts/mock-usdc/mint", {
+          method: "POST",
+          body: JSON.stringify({
+            address: elements.mintContract.value.trim() || elements.address.value.trim() || undefined,
+            to: elements.recipient.value.trim(),
+            amount: elements.amount.value.trim()
+          })
+        });
+        await monitor();
+        return result;
+      }, event.currentTarget));
 
-      refreshDeployments().catch((error) => {
-        deploymentsEl.innerHTML = `<p class="error">${error.message}</p>`;
-      });
-      monitor().catch(() => undefined);
+      $("#monitor").addEventListener("click", (event) => run("Loading", monitor, event.currentTarget));
+      $("#refresh").addEventListener("click", (event) => run("Refreshing", monitor, event.currentTarget));
+      elements.address.addEventListener("change", () => { elements.mintContract.value = elements.address.value.trim(); });
+
+      refreshDeployments().catch((error) => { elements.deployments.innerHTML = `<span class="error-text"></span>`; elements.deployments.firstChild.textContent = error.message; });
+      monitor().catch(() => { elements.network.textContent = "Enter admin key to connect"; });
     </script>
   </body>
 </html>
