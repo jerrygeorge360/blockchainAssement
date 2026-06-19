@@ -202,6 +202,7 @@ export class MoneyMovementService {
     const fromBlock = Math.max(0, currentBlock - depth);
     const observations = await this.store.confirmedDepositObservations(fromBlock);
     let rolledBack = 0;
+    let earliestRolledBackBlock: number | undefined;
 
     for (const observation of observations) {
       const blockHash = await this.chain.blockHash(observation.blockNumber);
@@ -209,8 +210,18 @@ export class MoneyMovementService {
         const changed = await this.store.rollbackDepositObservation(observation.ledgerId, "BLOCK_HASH_MISMATCH");
         if (changed) {
           rolledBack += 1;
+          if (earliestRolledBackBlock === undefined || observation.blockNumber < earliestRolledBackBlock) {
+            earliestRolledBackBlock = observation.blockNumber;
+          }
         }
       }
+    }
+
+    // Rewind the scan cursor once, to just before the earliest reorged block, so every
+    // affected block is re-scanned on the next sync. Rewinding per-observation (as the
+    // store used to) left the cursor at the highest reorged block and skipped lower ones.
+    if (earliestRolledBackBlock !== undefined) {
+      await this.store.updateDepositCursor(Math.max(0, earliestRolledBackBlock - 1));
     }
 
     return { checked: observations.length, rolledBack };

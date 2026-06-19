@@ -283,11 +283,8 @@ export class PrismaStore implements MoneyMovementRepository {
           status: "confirmed"
         }
       });
-      await tx.chainCursor.upsert({
-        where: { name: cursorName },
-        update: { lastDepositBlock: Math.max(0, observation.blockNumber - 1) },
-        create: { name: cursorName, lastDepositBlock: Math.max(0, observation.blockNumber - 1) }
-      });
+      // Cursor rewind is owned by checkReorgs, which rewinds once to the earliest
+      // reorged block after all rollbacks in a pass are applied.
       void reason;
       return true;
     });
