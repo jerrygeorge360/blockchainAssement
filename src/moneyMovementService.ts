@@ -8,6 +8,7 @@ import { Balance, Payout, Sweep, User } from "./types";
 
 export class MoneyMovementService {
   private queue = Promise.resolve();
+  private treasuryQueue = Promise.resolve();
 
   constructor(
     private readonly config: AppConfig,
@@ -114,7 +115,9 @@ export class MoneyMovementService {
     try {
       this.stateMachine.assertTransition(payoutState, "broadcast");
       payoutState = "broadcast";
-      const txHash = await this.chain.transferFromTreasury(payout.toAddress, amount);
+      // Serialize the broadcast so concurrent treasury transfers do not collide on
+      // the same nonce. Confirmation waits are allowed to overlap.
+      const txHash = await this.treasurySend(() => this.chain.transferFromTreasury(payout.toAddress, amount));
       await this.chain.waitForSuccess(txHash, 1);
       this.stateMachine.assertTransition(payoutState, "confirmed");
       return this.store.markPayoutConfirmed(payout.id, txHash);
@@ -174,15 +177,23 @@ export class MoneyMovementService {
     treasuryAddress: string;
     tokenBalance: string;
     reserve: string;
+    inFlightPayouts: string;
     availableForPayout: string;
   }> {
     const tokenBalance = await this.chain.tokenBalance(this.config.TREASURY_ADDRESS);
     const reserve = this.config.TREASURY_MIN_TOKEN_UNITS;
+    // Held-but-unconfirmed payouts have not yet left the treasury on-chain, so the
+    // raw token balance overstates what is actually spendable. Subtract them to stop
+    // concurrent payouts from each passing the same liquidity check (TOCTOU).
+    const inFlight = await this.store.sumInFlightPayouts();
+    const afterReserve = tokenBalance > reserve ? tokenBalance - reserve : 0n;
+    const availableForPayout = afterReserve > inFlight ? afterReserve - inFlight : 0n;
     return {
       treasuryAddress: this.config.TREASURY_ADDRESS,
       tokenBalance: tokenBalance.toString(),
       reserve: reserve.toString(),
-      availableForPayout: (tokenBalance > reserve ? tokenBalance - reserve : 0n).toString()
+      inFlightPayouts: inFlight.toString(),
+      availableForPayout: availableForPayout.toString()
     };
   }
 
@@ -226,6 +237,12 @@ export class MoneyMovementService {
   private async serialized<T>(work: () => T | Promise<T>): Promise<T> {
     const run = this.queue.then(work, work);
     this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async treasurySend<T>(work: () => T | Promise<T>): Promise<T> {
+    const run = this.treasuryQueue.then(work, work);
+    this.treasuryQueue = run.then(() => undefined, () => undefined);
     return run;
   }
 }

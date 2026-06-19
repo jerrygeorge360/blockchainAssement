@@ -379,6 +379,14 @@ export class PrismaStore implements MoneyMovementRepository {
     return payout ? toPayout(payout) : null;
   }
 
+  async sumInFlightPayouts(): Promise<bigint> {
+    const inFlight = await this.prisma.payout.findMany({
+      where: { status: { in: ["pending", "broadcast"] } },
+      select: { amount: true }
+    });
+    return inFlight.reduce((sum, payout) => sum + BigInt(payout.amount), 0n);
+  }
+
   async createSweep(params: {
     id: string;
     userId: string;

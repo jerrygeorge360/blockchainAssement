@@ -34,6 +34,7 @@ export interface MoneyMovementRepository {
   markPayoutConfirmed(id: string, txHash: string): Promise<Payout>;
   markPayoutFailed(id: string, reason: string): Promise<Payout>;
   findPayout(id: string): Promise<Payout | null>;
+  sumInFlightPayouts(): Promise<bigint>;
   createSweep(params: {
     id: string;
     userId: string;
