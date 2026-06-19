@@ -173,6 +173,7 @@ The full example is in [.env.example](.env.example). These are the important val
 | `API_KEY` | protects the normal API routes |
 | `ADMIN_API_KEY` | protects deployment, mint and monitor routes |
 | `WORKER_ENABLED` | enables the in-process job worker |
+| `MIGRATE_ON_START` | apply Prisma migrations automatically on startup (default on; set `false`/`0`/`no`/`off` to disable) |
 | `CHAIN_SEND_MAX_ATTEMPTS` | bounded retries before a transaction submission is accepted |
 | `TX_CONFIRMATION_TIMEOUT_MS` | request wait time before reconciliation takes over |
 | `TX_STUCK_AFTER_MS` | age at which an unconfirmed transaction is marked stuck |
@@ -195,9 +196,16 @@ URLs. On Render, create a Web Service from this repository and use:
 
 ```text
 Build Command: npm install && npm run build
-Start Command: npm run db:migrate:deploy && npm start
+Start Command: npm start
 Health Check Path: /health
 ```
+
+The service applies pending Prisma migrations automatically on startup (controlled by
+`MIGRATE_ON_START`, on by default), so a fresh deploy provisions its own tables with no
+manual migration step. Migrations run through `DIRECT_URL` (the Supabase direct connection,
+not the pooled one) and the service aborts startup if they fail. To run migrations as a
+separate release step instead, set `MIGRATE_ON_START=false` and restore
+`npm run db:migrate:deploy &&` in front of the start command.
 
 Add the values from `.env.example` to the Render environment, with these changes:
 
