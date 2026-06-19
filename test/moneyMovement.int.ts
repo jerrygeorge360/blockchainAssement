@@ -6,7 +6,7 @@ import request from "supertest";
 import { parseEther } from "viem";
 import MockUSDCModule from "../ignition/modules/MockUSDC";
 import { createApp } from "../src/app";
-import { BlockchainAdapter, ChainTransfer } from "../src/blockchain/blockchainAdapter";
+import { BlockchainAdapter, ChainReceipt, ChainSubmission, ChainTransfer } from "../src/blockchain/blockchainAdapter";
 import { EvmViemAdapter } from "../src/blockchain/plugins/evmViemAdapter";
 import { localChain } from "../src/chain/clients";
 import { TokenClient } from "../src/chain/token";
@@ -233,6 +233,14 @@ class StubChain implements BlockchainAdapter {
   current = 0;
   transfers: ChainTransfer[] = [];
   readonly blockHashes = new Map<number, string>();
+  readonly tokenBalances = new Map<string, bigint>();
+  readonly nativeBalances = new Map<string, bigint>();
+  readonly receipts = new Map<string, ChainReceipt | null>();
+  treasurySendFailures = 0;
+  depositSendFailures = 0;
+  treasurySendAttempts = 0;
+  depositSendAttempts = 0;
+  waitError: Error | undefined;
 
   isAddress(): boolean {
     return true;
@@ -247,11 +255,11 @@ class StubChain implements BlockchainAdapter {
   }
 
   treasuryAccount(): SigningAccount {
-    throw new Error("not implemented");
+    return deriveDepositAccount(mnemonic, 0);
   }
 
-  depositAccount(): SigningAccount {
-    throw new Error("not implemented");
+  depositAccount(user: User): SigningAccount {
+    return deriveDepositAccount(mnemonic, user.derivationIndex);
   }
 
   async currentBlockNumber(): Promise<number> {
@@ -262,12 +270,16 @@ class StubChain implements BlockchainAdapter {
     return this.blockHashes.get(blockNumber) ?? `0xmissing-${blockNumber}`;
   }
 
-  async tokenBalance(): Promise<bigint> {
-    return 0n;
+  async tokenBalance(address: string): Promise<bigint> {
+    return this.tokenBalances.get(address.toLowerCase()) ?? 0n;
   }
 
-  async nativeBalance(): Promise<bigint> {
-    return 0n;
+  async nativeBalance(address: string): Promise<bigint> {
+    return this.nativeBalances.get(address.toLowerCase()) ?? 0n;
+  }
+
+  async nextNonce(): Promise<number> {
+    return 0;
   }
 
   async transfersTo(addresses: string[], fromBlock: number, toBlock: number): Promise<ChainTransfer[]> {
@@ -280,16 +292,31 @@ class StubChain implements BlockchainAdapter {
     );
   }
 
-  async transferFromTreasury(): Promise<string> {
-    return "0xtreasury";
+  async transferFromTreasury(_toAddress?: string, _amount?: bigint, nonce = 0): Promise<ChainSubmission> {
+    this.treasurySendAttempts += 1;
+    if (this.treasurySendAttempts <= this.treasurySendFailures) {
+      throw new Error("GAS_ESTIMATION_FAILED");
+    }
+    return { txHash: "0xtreasury", nonce };
   }
 
-  async transferFromDeposit(_user: User, _toAddress: string, _amount: bigint): Promise<string> {
-    return "0xdeposit";
+  async transferFromDeposit(_user: User, _toAddress: string, _amount: bigint, nonce = 0): Promise<ChainSubmission> {
+    this.depositSendAttempts += 1;
+    if (this.depositSendAttempts <= this.depositSendFailures) {
+      throw new Error("GAS_ESTIMATION_FAILED");
+    }
+    return { txHash: "0xdeposit", nonce };
   }
 
   async waitForSuccess(): Promise<void> {
+    if (this.waitError) {
+      throw this.waitError;
+    }
     return undefined;
+  }
+
+  async transactionReceipt(txHash: string): Promise<ChainReceipt | null> {
+    return this.receipts.has(txHash) ? this.receipts.get(txHash)! : { status: "confirmed" };
   }
 }
 
@@ -352,6 +379,122 @@ describe("reorg cursor rewind", function () {
     // skipped block 5.
     expect(await store.getLastDepositBlock()).to.equal(4);
     expect((await store.getBalance("carol")).available).to.equal("0");
+
+    await store.close();
+  });
+});
+
+describe("transaction reliability", function () {
+  this.timeout(120_000);
+
+  function reliabilityConfig(overrides: Record<string, unknown> = {}) {
+    return loadConfig({
+      RPC_URL: "http://127.0.0.1:8545",
+      TOKEN_ADDRESS: "0x0000000000000000000000000000000000000abc",
+      TREASURY_ADDRESS: "0x0000000000000000000000000000000000000def",
+      HD_MNEMONIC: mnemonic,
+      DEPOSIT_CONFIRMATIONS: 0,
+      TREASURY_MIN_TOKEN_UNITS: 0,
+      SWEEP_MIN_TOKEN_UNITS: 1,
+      SWEEP_GAS_RESERVE_WEI: 1,
+      CHAIN_SEND_MAX_ATTEMPTS: 3,
+      TX_CONFIRMATION_TIMEOUT_MS: 1,
+      TX_STUCK_AFTER_MS: 1,
+      ...overrides
+    });
+  }
+
+  it("does not double-credit a deposit when the same log is scanned again", async () => {
+    const store = new PrismaStore(new PrismaClient());
+    await store.reset();
+    const chain = new StubChain();
+    chain.current = 5;
+    const service = new MoneyMovementService(reliabilityConfig(), store, chain);
+    const user = await service.createUser("duplicate-deposit-user");
+    chain.transfers = [{
+      from: "0x0000000000000000000000000000000000000000",
+      to: user.depositAddress,
+      value: usdc(10),
+      transactionHash: "0xduplicate-deposit",
+      blockNumber: 3,
+      blockHash: "0xblock3",
+      index: 7
+    }];
+
+    expect((await service.syncDeposits()).deposits).to.equal(1);
+    await store.updateDepositCursor(0);
+    expect((await service.syncDeposits()).deposits).to.equal(0);
+    expect((await store.getBalance(user.id)).available).to.equal(usdc(10).toString());
+
+    await store.close();
+  });
+
+  it("retries a payout send with one nonce and later reconciles a stuck transaction", async () => {
+    const store = new PrismaStore(new PrismaClient());
+    await store.reset();
+    const chain = new StubChain();
+    const config = reliabilityConfig();
+    chain.tokenBalances.set(config.TREASURY_ADDRESS.toLowerCase(), usdc(1_000));
+    chain.treasurySendFailures = 2;
+    chain.waitError = new Error("CONFIRMATION_TIMEOUT");
+    chain.receipts.set("0xtreasury", null);
+    const service = new MoneyMovementService(config, store, chain);
+    const user = await service.createUser("stuck-payout-user");
+    await store.createDepositIfNew({
+      ledgerId: "deposit:stuck-payout:0",
+      userId: user.id,
+      amount: usdc(20),
+      txHash: "0xstuck-payout-funding",
+      logIndex: 0,
+      blockNumber: 1,
+      blockHash: "0xfunding-block",
+      syncedToBlock: 1
+    });
+
+    const payout = await service.createPayout(
+      user.id,
+      "0x000000000000000000000000000000000000dEaD",
+      usdc(5)
+    );
+    expect(chain.treasurySendAttempts).to.equal(3);
+    expect(payout.status).to.equal("broadcast");
+    expect(payout.nonce).to.equal("0");
+    expect(payout.txHash).to.equal("0xtreasury");
+    expect((await store.getBalance(user.id)).pending).to.equal(usdc(5).toString());
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const stuck = await service.reconcileTransactions();
+    expect(stuck.stuck).to.equal(1);
+    expect((await store.findPayout(payout.id))?.status).to.equal("stuck");
+
+    chain.receipts.set("0xtreasury", { status: "confirmed" });
+    const confirmed = await service.reconcileTransactions();
+    expect(confirmed.confirmed).to.equal(1);
+    expect((await store.findPayout(payout.id))?.status).to.equal("confirmed");
+    const balance = await store.getBalance(user.id);
+    expect(balance.available).to.equal(usdc(15).toString());
+    expect(balance.pending).to.equal("0");
+
+    await store.close();
+  });
+
+  it("marks a sweep failed without writing a confirmed sweep ledger entry", async () => {
+    const prisma = new PrismaClient();
+    const store = new PrismaStore(prisma);
+    await store.reset();
+    const chain = new StubChain();
+    const service = new MoneyMovementService(reliabilityConfig(), store, chain);
+    const user = await service.createUser("failed-sweep-user");
+    chain.tokenBalances.set(user.depositAddress.toLowerCase(), usdc(3));
+    chain.nativeBalances.set(user.depositAddress.toLowerCase(), parseEther("0.01"));
+    chain.depositSendFailures = 3;
+
+    const [sweep] = await service.sweep(user.id);
+    expect(chain.depositSendAttempts).to.equal(3);
+    expect(sweep.status).to.equal("failed");
+    expect(sweep.failureReason).to.equal("GAS_ESTIMATION_FAILED");
+    expect(await prisma.ledgerEntry.count({ where: { type: "sweep" } })).to.equal(0);
+    expect((await store.getBalance(user.id)).available).to.equal("0");
 
     await store.close();
   });
