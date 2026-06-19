@@ -24,7 +24,7 @@ async function main(): Promise<void> {
 
   const { chain, publicClient, walletClient } = createViemClients(config.CHAIN_ID, config.RPC_URL);
   const store = new PrismaStore();
-  const token = new TokenClient(publicClient, walletClient, chain, getAddress(config.TOKEN_ADDRESS));
+  const token = new TokenClient(publicClient, walletClient, chain, getAddress(config.TOKEN_ADDRESS), config.LOG_SCAN_CHUNK);
   const blockchain = new EvmViemAdapter(config, token, publicClient, chain);
   const service = new MoneyMovementService(config, store, blockchain);
   const deployments = new DeploymentService(config, store, publicClient, walletClient, chain);

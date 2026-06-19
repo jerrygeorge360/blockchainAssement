@@ -15,6 +15,13 @@ const schema = z.object({
   HD_MNEMONIC: z.string().min(12),
   TOKEN_DECIMALS: z.coerce.number().int().min(0).max(18).default(6),
   DEPOSIT_CONFIRMATIONS: z.coerce.number().int().min(0).default(1),
+  // Block to begin deposit scanning from on a fresh cursor (e.g. the token's deployment
+  // block). Avoids scanning from genesis on public networks. Set this on Sepolia.
+  DEPOSIT_START_BLOCK: z.coerce.number().int().min(0).default(0),
+  // Max blocks one deposit sync advances; the cursor resumes the rest on the next run.
+  DEPOSIT_SCAN_RANGE: z.coerce.number().int().positive().default(2_000),
+  // Max block span per eth_getLogs call. Public RPC free tiers cap this (Alchemy = 10).
+  LOG_SCAN_CHUNK: z.coerce.number().int().positive().default(10),
   SWEEP_MIN_TOKEN_UNITS: z.coerce.bigint().default(1_000_000n),
   SWEEP_GAS_RESERVE_WEI: z.coerce.bigint().default(1_000_000_000_000_000n),
   TREASURY_MIN_TOKEN_UNITS: z.coerce.bigint().default(10_000_000n),

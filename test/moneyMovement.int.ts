@@ -501,6 +501,37 @@ describe("transaction reliability", function () {
   });
 });
 
+describe("deposit log scanning", function () {
+  this.timeout(120_000);
+
+  it("splits getLogs into windows within the configured block-range limit", async () => {
+    const requested: Array<{ from: number; to: number }> = [];
+    const fakePublicClient = {
+      async getLogs({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) {
+        requested.push({ from: Number(fromBlock), to: Number(toBlock) });
+        return [];
+      }
+    };
+    const token = new TokenClient(
+      fakePublicClient as unknown as never,
+      {} as unknown as never,
+      localChain(11155111, "http://127.0.0.1:8545"),
+      "0x0000000000000000000000000000000000000abc",
+      10
+    );
+
+    // 23 blocks (101..123) with a 10-block cap must become 3 windows, fully covering the range.
+    await token.getTransfersTo(["0x0000000000000000000000000000000000000def"], 101, 123);
+
+    expect(requested).to.deep.equal([
+      { from: 101, to: 110 },
+      { from: 111, to: 120 },
+      { from: 121, to: 123 }
+    ]);
+    expect(requested.every((window) => window.to - window.from + 1 <= 10)).to.equal(true);
+  });
+});
+
 describe("balance reconciliation", function () {
   this.timeout(120_000);
 

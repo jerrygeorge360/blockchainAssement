@@ -48,13 +48,19 @@ export class MoneyMovementService {
     return this.serialized(async () => {
       const users = await this.store.listUsers();
       const currentBlock = await this.chain.currentBlockNumber();
-      const syncedToBlock = Math.max(0, currentBlock - this.config.DEPOSIT_CONFIRMATIONS);
+      const head = Math.max(0, currentBlock - this.config.DEPOSIT_CONFIRMATIONS);
       const lastDepositBlock = await this.store.getLastDepositBlock();
-      const fromBlock = lastDepositBlock + 1;
+      // Start no earlier than the configured deposit-start block so we never scan from
+      // genesis on a public network.
+      const fromBlock = Math.max(lastDepositBlock + 1, this.config.DEPOSIT_START_BLOCK);
 
-      if (fromBlock > syncedToBlock) {
+      if (fromBlock > head) {
         return { syncedToBlock: lastDepositBlock, deposits: 0 };
       }
+
+      // Advance at most DEPOSIT_SCAN_RANGE blocks per run; the cursor resumes the rest on
+      // the next sync. Keeps each request bounded and the work resumable.
+      const syncedToBlock = Math.min(head, fromBlock + this.config.DEPOSIT_SCAN_RANGE - 1);
 
       const transfers = await this.chain.transfersTo(
         users.map((user) => user.depositAddress),

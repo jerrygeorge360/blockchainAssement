@@ -39,7 +39,10 @@ export class TokenClient {
     readonly publicClient: PublicClient,
     readonly walletClient: WalletClient,
     readonly chain: Chain,
-    readonly tokenAddress: Address
+    readonly tokenAddress: Address,
+    // Max block span per eth_getLogs call. 0 = single unbounded call (local chains).
+    // On public RPCs set this to the provider's limit (Alchemy free tier = 10).
+    readonly maxLogRange = 0
   ) {}
 
   isAddress(address: string): boolean {
@@ -121,38 +124,48 @@ export class TokenClient {
     }
 
     const normalized = new Set(addresses.map((address) => getAddress(address).toLowerCase()));
-    const logs = await this.publicClient.getLogs({
-      address: this.tokenAddress,
-      event: transferEvent,
-      fromBlock: BigInt(fromBlock),
-      toBlock: BigInt(toBlock)
-    });
+    // Walk the range in bounded windows so a single eth_getLogs never exceeds the RPC
+    // provider's block-range limit (e.g. Alchemy free tier caps it at 10 blocks).
+    const step = this.maxLogRange > 0 ? this.maxLogRange : toBlock - fromBlock + 1;
+    const results: TransferLog[] = [];
 
-    return logs.flatMap((log) => {
-      const decoded = decodeEventLog({
-        abi: erc20Abi,
-        data: log.data,
-        topics: log.topics
+    for (let start = fromBlock; start <= toBlock; start += step) {
+      const end = Math.min(start + step - 1, toBlock);
+      const logs = await this.publicClient.getLogs({
+        address: this.tokenAddress,
+        event: transferEvent,
+        fromBlock: BigInt(start),
+        toBlock: BigInt(end)
       });
 
-      if (decoded.eventName !== "Transfer") {
-        return [];
-      }
+      for (const log of logs) {
+        const decoded = decodeEventLog({
+          abi: erc20Abi,
+          data: log.data,
+          topics: log.topics
+        });
 
-      const to = getAddress(decoded.args.to);
-      if (!normalized.has(to.toLowerCase())) {
-        return [];
-      }
+        if (decoded.eventName !== "Transfer") {
+          continue;
+        }
 
-      return [{
-        from: getAddress(decoded.args.from),
-        to,
-        value: decoded.args.value,
-        transactionHash: log.transactionHash,
-        blockNumber: Number(log.blockNumber),
-        blockHash: log.blockHash,
-        index: log.logIndex
-      }];
-    });
+        const to = getAddress(decoded.args.to);
+        if (!normalized.has(to.toLowerCase())) {
+          continue;
+        }
+
+        results.push({
+          from: getAddress(decoded.args.from),
+          to,
+          value: decoded.args.value,
+          transactionHash: log.transactionHash,
+          blockNumber: Number(log.blockNumber),
+          blockHash: log.blockHash,
+          index: log.logIndex
+        });
+      }
+    }
+
+    return results;
   }
 }
