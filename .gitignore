@@ -2,6 +2,11 @@ node_modules
 dist
 coverage
 .env
+.env.*
+!.env.example
+.claude/
+.agent/
+.agents/
 data
 *.db
 *.db-journal
@@ -12,3 +17,4 @@ artifacts
 typechain-types
 ignition/deployments
 *.log
+docs/CODEBASE_GUIDE.md

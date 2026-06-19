@@ -12,7 +12,6 @@ auditability — not feature breadth.
 > - **Tooling:** Hardhat + Hardhat Ignition for compile/deploy/test.
 
 For the *why* behind the design, see [docs/ASSESSMENT_CASE.md](docs/ASSESSMENT_CASE.md).
-For a full file-by-file walkthrough, see [docs/CODEBASE_GUIDE.md](docs/CODEBASE_GUIDE.md).
 
 ---
 
@@ -107,8 +106,6 @@ These are the parts I'd most want a reviewer to look at:
   re-scanned.
 - **Single-writer serialization.** User creation, deposit sync, and payout holds run
   through an in-process promise queue to avoid interleaved balance mutations.
-
-Full reasoning for each is in [docs/CODEBASE_GUIDE.md](docs/CODEBASE_GUIDE.md) §"Correctness deep-dive".
 
 ---
 
