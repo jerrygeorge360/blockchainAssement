@@ -10,6 +10,7 @@
     { "key": "adminApiKey", "value": "change-this-admin-key" },
     { "key": "userId", "value": "alice" },
     { "key": "payoutId", "value": "" },
+    { "key": "tokenAddress", "value": "" },
     { "key": "externalAddress", "value": "0x000000000000000000000000000000000000dEaD" }
   ],
   "item": [
@@ -209,6 +210,21 @@
             ],
             "body": { "mode": "raw", "raw": "{}" },
             "url": "{{baseUrl}}/admin/contracts/mock-usdc/deploy"
+          }
+        },
+        {
+          "name": "Mint MockUSDC",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "content-type", "value": "application/json" },
+              { "key": "x-admin-api-key", "value": "{{adminApiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"{{tokenAddress}}\",\n  \"to\": \"{{externalAddress}}\",\n  \"amount\": \"1000\"\n}"
+            },
+            "url": "{{baseUrl}}/admin/contracts/mock-usdc/mint"
           }
         },
         {

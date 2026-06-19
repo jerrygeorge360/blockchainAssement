@@ -158,11 +158,60 @@ npm run deploy:local          # or deploy via the dashboard (below)
 npm start                     # http://localhost:3000
 ```
 
-**Operations dashboard:** open `http://localhost:3000/dashboard` to deploy `MockUSDC`,
-list deployments, and monitor live contract state via viem — no CLI needed. Enter your
-`ADMIN_API_KEY` in the dashboard if it is configured.
+**Operations dashboard:** open `http://localhost:3000/dashboard` to follow the complete
+contract setup flow: deploy or select `MockUSDC`, mint test liquidity to a wallet, and
+monitor total supply and live chain state. Enter your `ADMIN_API_KEY` if configured.
 
-## 8. Run tests
+## 8. Contract setup flow
+
+The same flow is available through the dashboard, HTTP API, and CLI. `MockUSDC` has six
+decimals, but the mint interfaces accept a human-readable amount: `1000` means 1,000 mUSDC
+and is submitted on-chain as `1000000000` base units.
+
+### Option A: dashboard
+
+1. Open `/dashboard` and enter `ADMIN_API_KEY`.
+2. Deploy a new contract or paste an existing `MockUSDC` address.
+3. Enter the recipient (normally the treasury address) and amount, then click **Mint mUSDC**.
+4. Refresh chain state and verify that total supply increased.
+5. Set `TOKEN_ADDRESS` to the selected contract address and restart the API if it changed.
+
+### Option B: mint CLI
+
+The CLI uses `RPC_URL`, `CHAIN_ID`, `TOKEN_ADDRESS`, `TOKEN_DECIMALS`, and the configured
+treasury signer from `.env`. The signer pays native gas; the recipient receives mUSDC.
+
+```bash
+# mint 1,000 mUSDC to TREASURY_ADDRESS
+npm run mint -- --amount 1000
+
+# choose a recipient and/or contract explicitly
+npm run mint -- --amount 25.5 \
+  --to 0xRecipientAddress \
+  --token 0xMockUSDCAddress
+
+# use a different env file
+DOTENV_CONFIG_PATH=.env.production npm run mint -- --amount 1000
+```
+
+### Option C: admin API
+
+```bash
+curl -s -X POST http://localhost:3000/admin/contracts/mock-usdc/mint \
+  -H 'content-type: application/json' \
+  -H 'x-admin-api-key: change-this-admin-key' \
+  -d '{
+    "address":"0xMockUSDCAddress",
+    "to":"0xRecipientAddress",
+    "amount":"1000"
+  }'
+```
+
+`address` is optional: when omitted, the backend uses the latest deployment stored in
+Prisma, then falls back to `TOKEN_ADDRESS`. This mock contract intentionally allows anyone
+to mint and must never be treated as a production stablecoin.
+
+## 9. Run tests
 
 ```bash
 npm test
@@ -183,7 +232,7 @@ the **real HTTP API against real on-chain transactions and event logs** (not moc
 
 ---
 
-## 9. API reference & examples
+## 10. API reference & examples
 
 Auth headers (only needed if the keys are configured):
 
@@ -207,6 +256,7 @@ Auth headers (only needed if the keys are configured):
 | `POST /sync/deposits/async`, `/payouts/async`, `/sweeps/async`, `/sync/reorg-check/async` | Enqueue as worker jobs |
 | `GET /jobs`, `GET /jobs/:id` | Inspect worker jobs |
 | `POST /admin/contracts/mock-usdc/deploy` | Deploy token (admin) |
+| `POST /admin/contracts/mock-usdc/mint` | Mint human-readable mUSDC amount (admin) |
 | `GET /admin/contracts/deployments` | List deployments (admin) |
 | `GET /admin/contracts/monitor` | Live contract state (admin) |
 
@@ -256,7 +306,7 @@ A ready-to-import Postman collection lives at
 
 ---
 
-## 10. Database
+## 11. Database
 
 Prisma with SQLite by default (`DATABASE_URL="file:./dev.db"`). Schema in
 [prisma/schema.prisma](prisma/schema.prisma): users, balances, ledger entries, payouts,
@@ -268,7 +318,7 @@ is unchanged.
 
 ---
 
-## 11. Trade-offs (MVP scope)
+## 12. Trade-offs (MVP scope)
 
 - **SQLite** for easy local review; production uses Postgres with the same models.
 - **In-process worker** drained in-process for reviewability; production runs dedicated
@@ -284,7 +334,7 @@ is unchanged.
 - **Reorg rollback handles the credited case**; an operator workflow for deficits (funds
   already spent before a reorg is detected) is documented but not built.
 
-## 12. What I'd build next
+## 13. What I'd build next
 
 KMS/HSM signing adapter · dedicated worker deployment · payout idempotency keys · per-user
 authorization · Postgres migrations · reversible pending deposits for high-value chains ·
